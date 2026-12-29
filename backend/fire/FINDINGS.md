@@ -61,10 +61,17 @@ Growth IoU:
                             01-07 21:27Z  01-08 09:49Z  01-08 21:08Z  01-09 09:30Z
                                 +12.0 h      +10.9 h       +12.0 h       +10.9 h
                                (fitted)     (held out)    (held out)    (held out)
-  Ignis, wind^3 + fuel + slope   0.456        0.119         0.347         0.365
-  FARSITE-class ellipse          0.417        0.105         0.326         0.341
-  FARSITE-class, no fuel/slope   0.182        0.088         0.331         0.349
+  Ignis, wind^3 + fuel + slope   0.471        0.128         0.346         0.370
+  FARSITE-class ellipse          0.443        0.176         0.429         0.274
+  FARSITE-class, no fuel/slope   0.185        0.093         0.388         0.320
 ```
+
+**Corrected again after `00d7585`.** The previous version of this table had
+Ignis ahead of the ellipse on all four windows. That was an artifact: the
+ellipse reused the calibration window's wind on every held-out window while
+Ignis read each window's own. The same commit also corrected the grid-north
+rotation and the scoring horizon. The numbers above are the ones stored in
+`demo_data/palisades_replay.json`.
 
 **These numbers replace an earlier three-window table, and they are not a
 re-run of the same measurement.** `validate._setup` fetched a fixed two-day
@@ -76,26 +83,23 @@ truth was 13.4 km2 when the real footprint at 09:26Z was 72.0. The span is now
 derived from `validate_at`. Camp and Dixie are same-day windows and are
 unchanged by the fix, so the ablation table above still stands.
 
-- **Ignis edges the standard ellipse on every window**, by 0.014 to 0.039
-  growth IoU. Consistent in direction across four windows, but small, and
-  three of the four are within the spread you would expect from a different
-  choice of overpass. It is not evidence that the cubic wind term is better;
-  it is evidence the two are close.
-- **The fuel and slope terms do not carry the signal the old table showed.**
-  Stripping them costs 0.27 on the fit window and 0.03 on window 2, but on
-  windows 3 and 4 the stripped model is *ahead* of the full ellipse
-  (0.331 vs 0.326, 0.349 vs 0.341). The earlier claim that Palisades was the
-  first fire where the terms bought accuracy was an artifact of the truncated
-  truth. It goes back to matching Camp and Dixie: the terms buy legibility,
-  not IoU.
-- **Every model over-predicts area by roughly 2x on the held-out windows**,
-  174-235 km2 against 86-100 km2 observed. R0 is fitted to the first night, a
+- **Ignis and the standard ellipse perform about the same.** Over the three
+  held-out windows the mean growth IoU is 0.28 for Ignis and 0.29 for the
+  ellipse, and Ignis wins one of the three. The fit window is not a score.
+  This is not evidence that the cubic wind term is better.
+- **The fuel and slope terms help on most windows here, not all.** The two
+  FARSITE-class rows differ in nothing else. The terms score higher on the fit
+  window (0.443 vs 0.185) and on the first two held-out windows (0.176 vs
+  0.093, 0.429 vs 0.388), and lower on the last (0.274 vs 0.320). Camp and
+  Dixie above did not show a fuel benefit, so the fires disagree.
+- **Every model over-predicts area on the held-out windows**, by 1.3x to 2.4x:
+  125-239 km2 against 86-100 km2 observed. R0 is fitted to the first night, a
   29 km/h window, and windows 2 and 3 blew 36-37. A single fitted R0 does not
   transfer across a change in wind regime -- the calibration weakness
   `spread.py` warns about in its R0 comment, now measured in the other
   direction from before. Note the over-prediction is partly the truth mask:
   detections only show actively burning pixels, so observed area is a floor.
-- **Window 2 is the weak one, at 0.119.** Its seed already covers 69 km2 of
+- **Window 2 is the weak one, at 0.128.** Its seed already covers 69 km2 of
   the 86 km2 eventually observed, so there is very little growth left to get
   right and growth IoU has almost nothing to divide by. Reported at the same
   size as the rest, in the figure and in the UI.

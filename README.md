@@ -1,137 +1,82 @@
 # Ignis
 
-Wildfire evacuation demo. Satellite fire detections, wind, fuel and terrain in,
-1h/3h/6h risk polygons out, for routing and a map to consume.
+**Wildfire spread projection and evacuation routing, built in a weekend at VTHacks 14 (September 2026).**
 
-Three people are building this in parallel. **Agents: read
-[AGENTS.md](AGENTS.md) before editing** — it says who owns what and which
-directories not to touch.
+Ignis turns satellite fire detections, wind, fuel, and terrain into maps of where a fire could spread in the next 1, 3, and 6 hours, then plans evacuation routes that avoid the danger.
 
-## What's here
+![Ignis comparing its projection with the 2025 Palisades Fire](docs/palisades-view.png)
 
-| | |
-|---|---|
-| `backend/fire/` | the spread engine — start at [backend/fire/README.md](backend/fire/README.md) |
-| `backend/weather/` | wind: HRRR live, Open-Meteo reanalysis for replay |
-| `demo_data/` | shipped payloads and the consumer-facing contract prose |
-| `contracts/` | shared, still empty — `backend/fire/contract.py` is the proposed content |
+> Experimental project. Not for real evacuations. Always follow official orders.
 
-The fire engine is **done and merged**: nine milestones, runs live or in replay
-against real FIRMS, GOES, LANDFIRE, HRRR and ERA5 data, not fixtures. 105
-tests, all offline. Everything it ships is validated against the contract on
-the way out, and scored against the 2025 Palisades Fire in
-[demo_data/palisades_comparison.png](demo_data/palisades_comparison.png).
+## What it does
 
-Not built yet: the HTTP endpoint, the backend API, the frontend. The endpoint
-is deliberately unclaimed — see [AGENTS.md](AGENTS.md).
+- **Projects fire spread** at 1, 3, and 6 hours, using live NASA FIRMS and GOES detections, HRRR wind, and LANDFIRE fuel and terrain data.
+- **Finds active fires nationwide** across the contiguous U.S. and projects spread for the 12 highest-ranked ones on one live map.
+- **Plans evacuation routes** over OpenStreetMap road networks for two California areas (Paradise and Pacific Palisades), weighing travel time against fire exposure, and smoke exposure for people with respiratory conditions. Demo shelters are fictional.
+- **Answers questions in plain language** with an AI assistant that gets its routes, times, and distances from the same router.
 
-## If you are building against the fire engine
+## How the spread model works
 
-Read [demo_data/README.md](demo_data/README.md) first. It is the contract in
-prose: key names, units, CRS, and the two rules that no JSON schema expresses
-(`[lon, lat]` order, and bands that are cumulative rather than rings).
+The map is treated as a grid where each cell has a travel time for fire, based on wind, fuel, and slope. Dijkstra's algorithm finds the earliest time fire could reach every cell. One run gives all three time bands, so the 1-hour area always sits inside the 3-hour area, and the 3-hour inside the 6-hour.
 
-- `demo_data/risk_demo.json` — hand-drawn and deterministic, for building
-  against. Values will change when you swap to the live engine; keys, units and
-  CRS will not.
-- `demo_data/risk_replay.json` — four real frames of the 2018 Camp Fire, for a
-  scrubber.
-- `demo_data/fuel_overlay.png` + `.json` — LANDFIRE fuel as a map overlay,
-  EPSG:4326, bounds in Leaflet order.
+Details: [backend/fire/README.md](backend/fire/README.md)
 
-Both payloads are checked against `backend/fire/contract.py` in the test suite,
-so a drift shows up as a failing test rather than a broken map.
+## How well does it work?
 
-For a live payload, call the engine rather than reading a file:
+We replayed the 2025 Palisades Fire and compared Ignis with our own implementation of the standard elliptical fire model. Scores are growth IoU, the overlap between predicted and observed new burn area (higher is better).
 
-```python
-from backend.fire.spread import risk_payload
-risk_payload()
-```
-
-## Setup
-
-```bash
-cp .env.example .env                        # then add a free FIRMS map key
-./.venv/Scripts/python.exe -m pytest backend/fire/tests -q
-```
-
-Python 3.12 in `.venv`, called by path — a bare `python` here is the system
-3.14 with none of the geospatial wheels. Deps in
-`backend/fire/requirements.txt`.
-
-## Backend branch integration
-
-The backend API described below is included from routing-backend. The fire engine's HTTP integration remains separate.
-
-## Backend
-
-`backend/` — FastAPI service that serves fire-risk GeoJSON, shelters, geocoding,
-and route plans (units: **minutes** and **kilometers**, geometry **EPSG:4326**).
-
-### Run
-
-```bash
-# from the repo root, using the project venv
-.venv/Scripts/uvicorn backend.main:app --reload
-```
-
-Interactive API docs at `http://localhost:8000/docs` (Pydantic models give
-request/response validation for free).
-
-### Endpoints
-
-| Method | Path | Notes |
+| Window | Ignis | Elliptical model |
 |---|---|---|
-| GET | `/health` | liveness |
-| GET | `/ready` | validates every bundled offline demo, including each replay offset |
-| GET | `/fire` | `mode=demo\|replay\|live`, `t=T0\|H1\|H3\|H6` |
-| GET | `/fires` | national sweep, every active CONUS fire |
-| GET | `/palisades` | model-vs-truth fixture, never hits the network |
-| GET | `/scenario/{t}` | one replay frame, no routes |
-| GET | `/shelters` | `source=demo\|fema` |
-| GET | `/shelters/catalog` | with per-shelter access report |
-| GET | `/evacuations` | `mode`, optional `lat`/`lon` |
-| POST | `/plan` | route plan; four live-mode gates, see the API guide |
-| POST | `/geocode` | two bundled demo addresses only |
-| POST | `/chat` | Claude-backed evacuation assistant |
-| GET | `/history` | which fires have stored history (TigerData) |
-| GET | `/history/{fire_id}` | burn intensity and modelled area over time |
-| GET | `/demo/palisades` | demo metadata |
-| POST | `/demo/palisades/plan` | `apply_evacuation_orders` toggles the comparison |
+| Held out 1 (+10.9 h) | 0.128 | **0.176** |
+| Held out 2 (+12.0 h) | 0.346 | **0.429** |
+| Held out 3 (+10.9 h) | **0.370** | 0.274 |
+| **Average** | **0.28** | **0.29** |
 
-Routing runs over a cached OpenStreetMap drive network (Paradise: 1,279 nodes,
-2,863 directed edges; Palisades has its own). Requests are offline; the
-synthetic fixture is still reachable through `IGNIS_GRAPH_PATH`. Shelters are
-fictional demonstration locations placed on the road network.
+**The two performed about the same.** Ignis won one of three held-out windows. An earlier comparison showed Ignis winning every time, but we found that the baseline was using the wrong wind data, fixed it, and corrected the result.
 
-CORS is enabled for `http://localhost:5173` and `http://localhost:3000`.
-Details and the live-mode 503 gates: [backend/api/README.md](backend/api/README.md).
+**Limits:** this is one fire and three test windows, and satellite detections understate the true burned area.
 
-### Optional credentials
+## Run it
 
-Both are optional and independent. Without either, the feature returns 503
-with an actionable message and nothing else is affected.
-
-| Variable | Enables |
-|---|---|
-| `FIRMS_MAP_KEY` | live satellite detections (`mode=live`, `/fires`) |
-| `ANTHROPIC_API_KEY` | `POST /chat` |
-| `TIGERDATA_URL` | `/history` (TimescaleDB); seed with `python -m backend.api.timeseries seed` |
-
-Copy `.env.example` to `.env` and fill in what you need. On Windows PowerShell
-do **not** append with `>>` — 5.1 writes UTF-16 and silently corrupts the file.
-
-### The assistant
-
-`POST /chat` takes `{messages, mode}` and returns `{reply, plan}`. It has one
-tool, and that tool calls the `/plan` endpoint function itself rather than a
-copy of it, so the assistant inherits every gate `/plan` has and cannot
-describe a route the router would refuse. `plan` is a full `PlanResponse` when
-it routed during that turn, which the map draws.
-
-### Tests
+Needs Python 3.12 and Node.js. The demo works offline with no API keys.
 
 ```bash
-.venv/Scripts/python -m pytest
+# backend, from the repo root
+pip install -r requirements.txt
+uvicorn backend.main:app --reload
+
+# frontend, in a second terminal
+cd frontend
+npm install
+npm run dev
 ```
+
+Open http://localhost:5173. API docs are at http://localhost:8000/docs.
+
+Optional features need keys. Copy `.env.example` to `.env` and fill in what you want:
+
+| Variable | Turns on |
+|---|---|
+| `FIRMS_MAP_KEY` | Live fires and the national map |
+| `ANTHROPIC_API_KEY` | AI assistant |
+| `TIGERDATA_URL` | Fire history charts (load the data once with `python -m backend.api.timeseries seed`) |
+
+Run the tests with `python -m pytest`.
+
+## Built with
+
+Python, FastAPI, React, Leaflet, NetworkX, Shapely, and TimescaleDB.
+
+## Team
+
+| | Main area |
+|---|---|
+| [@jngo-1129](https://github.com/jngo-1129) (Justin Ngo) | Fire spread engine, weather data, validation, national map |
+| [@tscar43](https://github.com/tscar43) | Backend and evacuation routing |
+| [@daniell05vt](https://github.com/daniell05vt) | Frontend |
+
+Built with AI-assisted development (Claude Code).
+
+## More docs
+
+[API guide](backend/api/README.md) · [Fire engine](backend/fire/README.md) · [Demo data](demo_data/README.md) · [Notes for coding agents](AGENTS.md)
