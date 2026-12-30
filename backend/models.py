@@ -44,7 +44,7 @@ class Shelter(Origin):
     accepts_pets: bool | None = None
     accessible: bool | None = None
     capacity: int | None = Field(default=None, ge=0)
-    source: Literal['demo', 'fema'] = 'demo'
+    source: Literal['demo', 'fema', 'historical'] = 'demo'
     status: Literal['DEMO', 'OPEN', 'CLOSED', 'FULL', 'ALERT', 'STANDBY', 'UNKNOWN'] = 'DEMO'
     source_url: str | None = None
     fetched_at: AwareDatetime | None = None
@@ -52,6 +52,8 @@ class Shelter(Origin):
     reported_population: int | None = Field(default=None, ge=0)
     pet_policy: str | None = None
     entrance: ShelterEntrance | None = None
+    # Historical shelters only: when it was reported to have opened.
+    opened_at: AwareDatetime | None = None
 
 
 class DataAsOf(Model):

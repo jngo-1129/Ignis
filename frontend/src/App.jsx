@@ -6,6 +6,7 @@ import LayerControls from './components/LayerControls'
 import RoutePanel from './components/RoutePanel'
 import EvacuationChat from './components/EvacuationChat'
 import FireHistory from './components/FireHistory'
+import Operations from './ops/Operations'
 import './App.css'
 
 const API = import.meta.env.VITE_API ?? 'http://localhost:8000'
@@ -25,18 +26,19 @@ function App() {
   const [basemap, setBasemap] = useState(import.meta.env.VITE_OFFLINE !== 'true')
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
-  const [view, setView] = useState(linked ? 'national' : 'scenario')
+  const [view, setView] = useState(linked ? 'national' : 'operations')
   const [national, setNational] = useState(null)
   const [nationalError, setNationalError] = useState(null)
   const [palisades, setPalisades] = useState(null)
   const [palisadesError, setPalisadesError] = useState(null)
   const [selected, setSelected] = useState(linked)
   useEffect(() => {
+    if (view !== 'scenario' || data || error) return
     Promise.all([
       json('/fire'),
       json('/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ origin: ORIGIN }) }),
     ]).then(([fire, plan]) => setData({ fire, plan })).catch(failure => setError(failure.message))
-  }, [])
+  }, [view, data, error])
   // Fetched on first open, not on mount: a cold /fires is a live run over the
   // whole country and takes the better part of a minute.
   useEffect(() => {
@@ -59,11 +61,15 @@ function App() {
     const name = chosen?.incident.name ?? chosen?.incident.id
     document.title = name ? `${name} · Ignis` : 'Ignis · Evacuation intelligence'
   }, [view, selected, chosen])
-  const tab = key => <button type="button" className={view === key ? 'active' : undefined} aria-pressed={view === key} onClick={() => setView(key)}>{{ scenario: 'Evacuation scenario', national: 'Live · every US fire', palisades: 'Palisades · model vs. truth' }[key]}</button>
+  const tab = key => <button type="button" className={view === key ? 'active' : undefined} aria-pressed={view === key} onClick={() => setView(key)}>{{ operations: 'Evacuation map', scenario: 'Evacuation scenario', national: 'Live · every US fire', palisades: 'Palisades · model vs. truth' }[key]}</button>
+  if (view === 'operations') return <Operations api={API} nav={<nav className="ops-nav" aria-label="Views">
+    {[['operations', 'Evacuation map'], ['scenario', 'Assistant'], ['national', 'Live US fires'], ['palisades', 'Model accuracy']].map(([key, label]) =>
+      <button type="button" key={key} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
+  </nav>} />
   return <>
     <header className="app-header"><a className="brand" href="#main"><span aria-hidden="true">◈</span> ignis<span className="brand-caption">EVACUATION INTELLIGENCE</span></a><span className="demo-badge">● Demo workspace</span></header>
     <main id="main"><div className="page-heading"><div><p className="eyebrow">{{ scenario: 'BUTTE COUNTY, CALIFORNIA', national: 'CONTIGUOUS UNITED STATES · LIVE', palisades: 'LOS ANGELES COUNTY · 7–9 JANUARY 2025' }[view]}</p><h1>A clearer view of what’s ahead.</h1><p>{{ scenario: 'Explore projected fire risk and compare evacuation options.', national: 'Every fire burning right now, run through the same spread model.', palisades: 'The same model, seeded from satellite truth and scored against what actually burned.' }[view]}</p></div><span className="scenario-label">{{ scenario: <>Fictional scenario<br /><strong>Concow / Paradise</strong></>, national: <>Live satellite data<br /><strong>NASA FIRMS · GOES · NIFC · HRRR</strong></>, palisades: <>Historical validation<br /><strong>Palisades Fire · VIIRS ground truth</strong></> }[view]}</span></div>
-      <div className="view-tabs" role="group" aria-label="Choose a view">{tab('scenario')}{tab('national')}{tab('palisades')}</div>
+      <div className="view-tabs" role="group" aria-label="Choose a view">{tab('operations')}{tab('scenario')}{tab('national')}{tab('palisades')}</div>
       {view === 'palisades' ? <>
         {palisadesError && <p className="route-warning" role="alert">Palisades replay unavailable — {palisadesError}. Start the API with uvicorn on {API}; no fictional data is shown in its place.</p>}
         {!palisades ? !palisadesError && <p>Loading the Palisades replay…</p> : <PalisadesView data={palisades} basemap={basemap} onBasemap={setBasemap} />}

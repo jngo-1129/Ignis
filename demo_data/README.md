@@ -113,6 +113,14 @@ the payload rather than as a note here:
 - **Every window re-seeds from observed truth**, not from the previous
   window's prediction. Four independent ~12 h forecasts, not one 48 h run.
 
+### `camp_replay.json`
+
+Twelve half-hourly frames of the 2018 Camp Fire over a wider area than
+`risk_replay.json`, each in the contract above plus `replay: {key, at}`. Generated
+by `python -m backend.fire.camp`; 2 MB, so do not read it whole. Each frame runs
+the model forward from the last MODIS or VIIRS pass, and its bands count from the
+time shown rather than from the pass.
+
 ## Live, not replay
 
 `risk_demo.json` is fake and `risk_replay.json` is a 2018 fire. For a live

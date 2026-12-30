@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .api import camp
 from .api.chat import reply as chat_reply
 from .api.timeseries import DatabaseUnavailable, fires as stored_fires, growth
 from .api.evacuations import EvacuationsUnavailable, read_evacuations, origin_orders
@@ -30,6 +31,8 @@ app.add_middleware(CORSMiddleware,
 
 
 @app.exception_handler(RoadUnavailable)
+@app.exception_handler(FireUnavailable)
+@app.exception_handler(ShelterUnavailable)
 @app.exception_handler(DemoUnavailable)
 async def unavailable_dataset(request, exc):
     return JSONResponse(status_code=503, content={'detail': str(exc)})
@@ -55,6 +58,8 @@ def ready():
         find_shelters()
         demo_info()
         read_graph(ROUTING / 'osm/palisades.graphml')
+        camp.info()
+        camp.roads()
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         raise HTTPException(503, f'Demo data missing or invalid: {exc}') from exc
     return {'status': 'ready', 'scope': 'offline_demos'}
@@ -188,6 +193,29 @@ def plan(request: PlanRequest, response: Response):
 def scenario(t: ReplayTime, response: Response):
     """Return an existing fire replay frame unchanged (does not include routes)."""
     return fire_for_time('replay', t, response)[0]
+
+
+@app.get('/camp')
+def camp_info(response: Response):
+    """The 2018 Camp Fire replay: its times, area and the shelters that opened."""
+    response.headers['Cache-Control'] = 'no-store'
+    return camp.info()
+
+
+@app.get('/camp/fire/{key}', response_model=None)
+def camp_fire(key: str):
+    """The fire at one replay time, e.g. /camp/fire/1030."""
+    try:
+        return camp.frame(key)
+    except KeyError as exc:
+        raise HTTPException(404, f'No replay time {key}; see /camp for the list') from exc
+
+
+@app.post('/camp/plan')
+def camp_plan(request: camp.CampPlanRequest, response: Response):
+    """The way out at every replay time, in one answer."""
+    response.headers['Cache-Control'] = 'no-store'
+    return camp.plan(request)
 
 
 @app.post('/chat')

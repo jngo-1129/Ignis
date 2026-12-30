@@ -1,0 +1,27 @@
+{
+  "note": "Shelters reported open to Camp Fire evacuees on 2018-11-08. Addresses and opening times are from the cited reports. Coordinates are the FEMA National Shelter System points for the same addresses, in fema_butte.json. Null means the sources did not say. Capacity is null because FEMA's figures for these sites are not usable (0, 2 and 500).",
+  "left_out": [
+    "Chico Elks Lodge, 1705 Manzanita Ave: opened by 8:30 PM, after the last replay time (https://anewscafe.com/2018/11/08/redding/camp-fire-updates-november-8-948-pm/).",
+    "Yuba-Sutter Fairgrounds, Yuba City: outside the replay's road network."
+  ],
+  "shelters": [
+    {
+      "id": "camp_oroville_nazarene", "name": "Oroville Nazarene Church", "source": "historical", "status": "UNKNOWN",
+      "lat": 39.4767, "lon": -121.5430, "address": "2238 Monte Vista Ave, Oroville, CA 95966",
+      "opened_at": "2018-11-08T09:00:00-08:00",
+      "source_url": "https://patch.com/california/chico/camp-fire-rages-butte-county-prompts-evacuations"
+    },
+    {
+      "id": "camp_neighborhood_church", "name": "Neighborhood Church of Chico", "source": "historical", "status": "UNKNOWN",
+      "lat": 39.7080, "lon": -121.7928, "address": "2801 Notre Dame Blvd, Chico, CA 95928", "accessible": true,
+      "opened_at": "2018-11-08T10:00:00-08:00",
+      "source_url": "https://patch.com/california/chico/camp-fire-rages-butte-county-prompts-evacuations"
+    },
+    {
+      "id": "camp_gridley_fairgrounds", "name": "Butte County Fairgrounds", "source": "historical", "status": "UNKNOWN",
+      "lat": 39.3660, "lon": -121.6857, "address": "199 E Hazel St, Gridley, CA 95948",
+      "pet_policy": "Large animals accepted",
+      "source_url": "https://www.capradio.org/articles/2018/11/08/evacuations-ordered-as-camp-wildfire-spreads-in-butte-county/"
+    }
+  ]
+}

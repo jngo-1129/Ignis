@@ -131,6 +131,30 @@ Traffic, live road closures, turn restrictions and live available beds are not m
 GET /shelters filters static fictional shelter data. POST /geocode recognizes
 123 Oak St / Street only. POST /chat remains 501 pending the frontend-owned agent.
 
+## Camp Fire replay on real roads
+
+| endpoint | returns |
+|---|---|
+| `GET /camp` | the twelve times, the area, and the shelters that opened that day |
+| `GET /camp/fire/{key}` | the fire at one time, e.g. `1030`, in the usual contract |
+| `POST /camp/plan` | `{origin, household}` in; for every time, `status: route` with a plan or `status: none` with the reason |
+
+Everything is a bundled file: OpenStreetMap as of the morning of the fire
+(`python -m backend.routing.cache_camp`), the fire every half hour
+(`python -m backend.fire.camp`) and `backend/shelters/data/camp_2018.json`, which
+cites a news report for each shelter. The first plan takes about five seconds
+while the roads are scored against every time; later ones take well under one.
+
+- The replay starts at 10:30 AM because the first satellite pass sharp enough to
+  place the fire on a street map was at 10:14. By then the fire had been in
+  Paradise for over two hours, so the replay does not cover the early evacuation.
+- Between passes `current` is the model's estimate, not an observation.
+  `data_as_of.firms` is the time of the last pass.
+- Roads carry no traffic, which on the day was the main delay. Travel times are
+  free-flow. Closures and evacuation orders from the day are not included.
+- A shelter's pet or wheelchair policy that nobody recorded is a warning, not a
+  refusal.
+
 ## Verification and next work
 
 ```powershell
