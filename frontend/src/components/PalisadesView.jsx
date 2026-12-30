@@ -1,109 +1,82 @@
 import { useState } from 'react'
-import { GeoJSON, MapContainer, TileLayer, Tooltip } from 'react-leaflet'
-import 'leaflet/dist/leaflet.css'
-import { utc } from '../bands'
+import Bar from '../ops/Bar'
+import Conditions from '../ops/Conditions'
+import Legend from '../ops/Legend'
+import PalisadesMap from './PalisadesMap'
 import PalisadesScores from './PalisadesScores'
+import { compass, FARSITE, IGNIS, MODEL_COLORS, moment } from './palisades'
 
-// Fixed frame across every pass: the whole point is watching the footprint
-// grow, and a map that refits its bounds each step hides exactly that. So the
-// bounds are taken over every window at once, not the one on screen.
-function framing(windows) {
-  const points = windows.flatMap(window => [window.observed, ...Object.values(window.predictions)]
-    .flatMap(collection => collection.features.flatMap(feature => feature.geometry.coordinates.flat())))
-  const lats = points.map(point => point[1])
-  const lons = points.map(point => point[0])
-  return [[Math.min(...lats), Math.min(...lons)], [Math.max(...lats), Math.max(...lons)]]
+const LEGEND = [['observed', 'Actually burned', '#ffffff'], [IGNIS, 'Ignis forecast', MODEL_COLORS[IGNIS]], [FARSITE, 'FARSITE-class forecast', MODEL_COLORS[FARSITE]], ['seed', 'Burned at the start', '#c9c2b4']]
+const km2 = value => `${Math.round(value)} km²`
+
+function verdict(pass) {
+  if (pass.role === 'fit') return 'The comparison models are fitted on this pass, so their scores here do not count.'
+  const mine = pass.models[IGNIS].iou_growth
+  const rivals = Object.entries(pass.models).filter(([name]) => name !== IGNIS)
+  const ahead = rivals.filter(([, stats]) => stats.iou_growth >= mine).map(([name]) => name)
+  return ahead.length ? `${ahead.join(' and ')} matched or beat Ignis on this pass.` : 'Ignis scored higher than both comparison models on this pass.'
 }
-const BASEMAP = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'
-const LABELS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}'
-const CREDIT = 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> — Esri, DeLorme, NAVTEQ'
-const FARSITE = 'FARSITE-class'
-const IGNIS = 'Ignis'
 
-const km2 = value => `${value.toFixed(0)} km²`
-
-export default function PalisadesView({ data, basemap, onBasemap }) {
+export default function PalisadesView({ data, nav, basemap, onBasemap }) {
   const [step, setStep] = useState(0)
-  const [showFarsite, setShowFarsite] = useState(true)
+  const [layers, setLayers] = useState({ observed: true, [IGNIS]: true, [FARSITE]: true, seed: true })
   const [tileError, setTileError] = useState(false)
+  const [resetKey, setResetKey] = useState(0)
   const passes = data.windows
   const pass = passes[step]
-  const fitted = pass.role === 'fit'
-  const colors = data.colors
-  const bounds = framing(passes)
   // Named in the copy so the weakest pass cannot quietly stop being named if
   // WINDOWS moves and the ordering changes.
   const scored = passes.map((window, index) => index).filter(index => passes[index].role !== 'fit')
   const weakest = scored.reduce((worst, index) => passes[index].models[IGNIS].iou_growth < passes[worst].models[IGNIS].iou_growth ? index : worst, scored[0])
-  // Drawn largest-claim-first so the smaller footprints stay readable: seed
-  // underneath, then each prediction, then the truth outline on top of both.
-  const layers = [
-    ['seed', pass.seed, colors.seed, 0.55, 1, 'Seed footprint · observed detections at the seed pass'],
-    ...(showFarsite ? [[FARSITE, pass.predictions[FARSITE], colors[FARSITE], 0.12, 2, `${FARSITE} prediction`]] : []),
-    [IGNIS, pass.predictions[IGNIS], colors[IGNIS], 0.16, 2, 'Ignis prediction'],
-    ['observed', pass.observed, colors.observed, 0, 2.5, 'Observed burn at the validation pass'],
-  ]
+  // Seed underneath, then each forecast, then what really burned on top.
+  const forecast = name => [name, pass.predictions[name], { color: MODEL_COLORS[name], weight: 2.5, fillColor: MODEL_COLORS[name], fillOpacity: 0.2 }]
+  const shapes = [
+    ['seed', pass.seed, { color: '#c9c2b4', weight: 1, fillColor: '#c9c2b4', fillOpacity: 0.5 }],
+    forecast(FARSITE), forecast(IGNIS),
+    ['observed', pass.observed, { color: '#ffffff', weight: 3, fillOpacity: 0 }],
+  ].filter(([key]) => layers[key])
 
-  return <div className="workspace">
-    <section className="map-section" aria-label="Palisades Fire, model against observed burn">
-      <div className="map-heading">
-        <h2>Pass {step + 1} of {passes.length} <small style={{ fontWeight: 400, color: fitted ? '#8a6d1f' : '#52514e' }}>· {fitted ? 'comparison models are fitted here — not a score' : 'held out of calibration'}</small></h2>
-        <label><input type="checkbox" checked={basemap} onChange={event => onBasemap(event.target.checked)} /> Street basemap</label>
-      </div>
+  return <main className="ops ops-accuracy">
+    <PalisadesMap windows={passes} step={step} shapes={shapes} basemap={basemap} resetKey={resetKey} onTileError={() => setTileError(true)} />
+    <Bar nav={nav} notice="Palisades Fire replay from January 2025. Not live." />
 
-      <div className="view-tabs" role="group" aria-label="Step through passes">
-        <button type="button" onClick={() => setStep(step - 1)} disabled={step === 0}>‹ Previous pass</button>
-        {passes.map((window, index) => <button key={window.seed_at} type="button" className={index === step ? 'active' : undefined} aria-pressed={index === step} onClick={() => setStep(index)}>{index + 1}{window.role === 'fit' ? ' · fit' : ''}</button>)}
-        <button type="button" onClick={() => setStep(step + 1)} disabled={step === passes.length - 1}>Next pass ›</button>
-      </div>
-
-      <div className="map-wrap">
-        <MapContainer bounds={bounds} scrollWheelZoom={false} aria-label={`Modeled and observed burn for pass ${step + 1}`}>
-          {basemap && <TileLayer attribution={CREDIT} url={BASEMAP} eventHandlers={{ tileerror: () => setTileError(true) }} />}
-          {basemap && <TileLayer url={LABELS} />}
-          {layers.map(([key, geojson, color, fillOpacity, weight, label]) => <GeoJSON key={`${step}-${key}`} data={geojson} style={{ color, weight, fillOpacity, fillColor: color }}><Tooltip>{label}</Tooltip></GeoJSON>)}
-        </MapContainer>
-        <div className="wind"><span aria-hidden="true" style={{ transform: `rotate(${pass.wind_toward}deg)` }}>↑</span><div><strong>{pass.wind_kmh} km/h</strong><small>Toward {pass.wind_toward}°</small></div></div>
-        {(!basemap || tileError) && <div className="map-notice">{basemap ? 'Basemap unavailable.' : 'Offline map.'} Fire overlays remain available.</div>}
-        <div className="map-legend">
-          <strong>Seeded {utc(pass.seed_at)} → validated {utc(pass.validate_at)} <span style={{ fontWeight: 400 }}>(+{pass.gap_h} h)</span></strong>
-          <div>
-            <span><i style={{ background: colors.seed }} />Seed · {km2(pass.seed_km2)}</span>
-            <span><i style={{ background: colors[IGNIS] }} />Ignis · {km2(pass.models[IGNIS].predicted_km2)}</span>
-            {showFarsite && <span><i style={{ background: colors[FARSITE] }} />{FARSITE} · {km2(pass.models[FARSITE].predicted_km2)}</span>}
-            <span><i style={{ background: colors.observed }} />Observed · {km2(pass.observed_km2)}</span>
-          </div>
-          <small>Observed burn is the union of VIIRS detections up to the validation pass. A detection is an actively burning pixel, so it understates burned area and every IoU here is pessimistic.</small>
-        </div>
-      </div>
-
-      <table className="incident-table">
-        <caption className="eyebrow" style={{ textAlign: 'left', paddingBottom: '0.4rem' }}>{fitted ? 'COMPARISON MODELS FITTED ON THIS WINDOW — SHOWN FOR COMPLETENESS, NOT AS A SCORE' : `SCORED ON THIS WINDOW · PASS ${step + 1} OF ${passes.length}`}</caption>
-        <thead><tr><th scope="col">Model</th><th scope="col">Predicted</th><th scope="col">Growth IoU</th><th scope="col">IoU</th></tr></thead>
-        <tbody>{Object.entries(pass.models).map(([name, stats]) => <tr key={name}>
-          <th scope="row"><span style={{ background: colors[name] ?? '#999', display: 'inline-block', width: '0.7rem', height: '0.7rem', borderRadius: '2px', marginRight: '0.5rem' }} />{name}</th>
-          <td>{km2(stats.predicted_km2)}</td>
-          <td><strong>{fitted && name !== IGNIS ? <span className="muted">{stats.iou_growth.toFixed(3)} (fitted)</span> : stats.iou_growth.toFixed(3)}</strong></td>
-          <td>{fitted && name !== IGNIS ? <span className="muted">{stats.iou.toFixed(3)} (fitted)</span> : stats.iou.toFixed(3)}</td>
-        </tr>)}</tbody>
-      </table>
-
-      <PalisadesScores data={data} step={step} onStep={setStep} />
-
-      <div className="layers" style={{ marginTop: '0.75rem' }}>
-        <label><input type="checkbox" checked={showFarsite} onChange={event => setShowFarsite(event.target.checked)} /> Show the {FARSITE} baseline on the map</label>
-      </div>
+    <section className="ops-panel ops-plan" aria-label="How this test works">
+      <h2>Forecast against what burned</h2>
+      <p>The 2025 Palisades Fire, replayed as {passes.length} separate forecasts. Each starts from what satellites saw burning, runs about 12 hours, and is scored on the new ground that burned.</p>
+      <h2>The weakest pass</h2>
+      <p>Ignis did worst on pass {weakest + 1}, at {passes[weakest].models[IGNIS].iou_growth.toFixed(3)}. <button type="button" className="ops-link" onClick={() => setStep(weakest)}>Show pass {weakest + 1}</button></p>
+      <h2>How to read this</h2>
+      <details className="ops-limits"><summary>What the score means</summary><p>Growth IoU: the overlap between predicted and actual new burn, from 0 for none to 1 for a perfect match. Satellites only see pixels that are burning as they pass, so they understate the burned area and every score here runs low.</p></details>
+      <details className="ops-limits"><summary>Where each pass starts</summary><p>{data.reseeding}</p></details>
+      <details className="ops-limits"><summary>What is fitted</summary><p>The comparison models’ spread rate is fitted once, on pass 1, to match the area that burned. Ignis is not fitted to this fire: it runs the settings it ships with. Passes 2 to {passes.length} are the comparison. Base rates, which mean different things in each model: {Object.entries(data.r0_m_per_min).map(([name, value]) => `${name} ${value}`).join('; ')} m/min.</p></details>
+      <details className="ops-limits"><summary>What FARSITE-class is</summary><p>The published Alexander/Finney ellipse, which commercial tools are built on, run through this engine’s own solver with the same start, wind and grid. It is not any vendor’s output.</p></details>
+      <details className="ops-limits"><summary>The final fire perimeter</summary><p>{data.perimeter}</p></details>
     </section>
 
-    <aside className="context-panel">
-      <p className="eyebrow">WHAT YOU ARE LOOKING AT</p>
-      <h2>The model, graded against reality.</h2>
-      <p>One real fire, replayed as {passes.length} passes. Each pass seeds the engine from the satellite footprint at one overpass, projects ~12 hours forward, and scores that projection against what actually burned by the next overpass.</p>
-      <div className="context-block"><span className="step">01</span><h3>Every pass re-seeds from the truth</h3><p>{data.reseeding}</p></div>
-      <div className="context-block"><span className="step">02</span><h3>Only the comparison models are fitted here</h3><p>Their spread rate is fitted once, on pass 1, to match its observed area, so their pass 1 IoU restates the fit and is not a score. Ignis is not fitted to this fire: it runs the settings it ships with. Passes 2–{passes.length} are the comparison. Base rates, which mean different things in each model: {Object.entries(data.r0_m_per_min).map(([name, value]) => `${name} ${value}`).join(', ')} m/min.</p></div>
-      <div className="context-block"><span className="step">03</span><h3>Nothing is cherry-picked</h3><p>Every pass is on the strip above, good and bad. Pass {weakest + 1} scores worst — Ignis at {passes[weakest].models[IGNIS].iou_growth.toFixed(3)} growth IoU — and is one click away at the same size as the rest.</p></div>
-      <div className="context-block"><span className="step">04</span><h3>The baseline is a formulation, not a product</h3><p>{FARSITE} is the published Alexander/Finney ellipse run through this engine&rsquo;s own solver on the same seed, wind and grid — the formulation commercial tools are built on, not any vendor&rsquo;s output.</p></div>
-      <div className="pending"><h3>On the NIFC perimeter</h3><p>{data.perimeter}</p></div>
-    </aside>
-  </div>
+    <Conditions wind={{ name: compass(pass.wind_toward), degrees: pass.wind_toward, kmh: pass.wind_kmh }}
+      facts={[['Burned at start', Math.round(pass.seed_km2), 'km²'], [`Burned ${Math.round(pass.gap_h)} h later`, Math.round(pass.observed_km2), 'km²']]} />
+
+    <section className="ops-panel ops-route-card" aria-live="polite">
+      <p className="ops-to">Pass {step + 1} of {passes.length}</p>
+      <h2 className="ops-minutes">{pass.models[IGNIS].iou_growth.toFixed(3)}</h2>
+      <p>Ignis’s overlap with the new burn. {verdict(pass)}</p>
+      <dl className="ops-facts">
+        <div><dt>Forecast from</dt><dd>{moment(pass.seed_at)}</dd></div>
+        <div><dt>Checked at</dt><dd>{moment(pass.validate_at)}</dd></div>
+      </dl>
+      <table className="ops-table">
+        <caption>Total area, including where it started</caption>
+        <thead><tr><th scope="col">Source</th><th scope="col">Area</th><th scope="col">Overlap</th></tr></thead>
+        <tbody><tr><th scope="row">Actually burned</th><td>{km2(pass.observed_km2)}</td><td /></tr>
+          {Object.entries(pass.models).map(([name, stats]) => <tr key={name}><th scope="row">{name}</th><td>{km2(stats.predicted_km2)}</td><td>{stats.iou.toFixed(3)}{pass.role === 'fit' && name !== IGNIS && <small> fitted</small>}</td></tr>)}</tbody>
+      </table>
+    </section>
+
+    <div className="ops-foot">
+      <Legend items={LEGEND} layers={layers} onLayers={setLayers} basemap={basemap} onBasemap={next => { setTileError(false); onBasemap(next) }}
+        tileError={tileError} onRecenter={() => setResetKey(resetKey + 1)} />
+      <PalisadesScores windows={passes} step={step} onStep={setStep} />
+      <p className="ops-disclaimer">Experimental decision-support tool. Follow official evacuation orders if they differ. Times are Pacific.</p>
+    </div>
+  </main>
 }

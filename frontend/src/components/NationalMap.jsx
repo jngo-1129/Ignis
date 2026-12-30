@@ -1,18 +1,12 @@
-import { useEffect, useState } from 'react'
-import { CircleMarker, GeoJSON, MapContainer, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import { useEffect, useRef } from 'react'
+import { CircleMarker, GeoJSON, MapContainer, Pane, Tooltip, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
-import { bands, detectionAge, DETECTION_AGES } from '../bands'
+import { detectionAge } from '../bands'
+import Basemap from '../ops/Basemap'
+import { FIRE_BANDS } from '../ops/constants'
+import { title } from './incident'
 
-const CONUS = { center: [39.5, -98.5], zoom: 4 }
-// Desaturated basemap on purpose: the bands and the detections are the only
-// saturated things on the map, so they read as the subject instead of
-// competing with road casings and landuse fills.
-// Esri's Light Gray Canvas, base plus a separate labels layer. Keyless --
-// CARTO's light_all now stamps "API KEY REQUIRED" across every tile, which is
-// the kind of thing you only find by looking at the rendered map.
-const BASEMAP = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'
-const LABELS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}'
-const CREDIT = 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> — Esri, DeLorme, NAVTEQ'
+const LOWER_48 = [[25, -124.5], [49.2, -67]]
 
 // A 2 km risk region is smaller than a pixel at zoom 4, so every fire also
 // gets a marker. The polygons are the answer; the marker is how you find it,
@@ -22,45 +16,49 @@ const CREDIT = 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> — Esri, 
 // state.
 function radiusFor(incident, selected) {
   const acres = incident.acres ?? 0
-  const base = acres > 0 ? 4 + Math.min(11, Math.sqrt(acres) / 11) : 5
+  const base = acres > 0 ? 5 + Math.min(11, Math.sqrt(acres) / 11) : 6
   return selected ? base + 3 : base
 }
 
-function FlyTo({ bbox }) {
+function Frame({ bbox, resetKey }) {
   const map = useMap()
+  const first = useRef(true)
   useEffect(() => {
-    if (bbox) map.flyToBounds([[bbox[1], bbox[0]], [bbox[3], bbox[2]]], { maxZoom: 11 })
-    else map.flyTo(CONUS.center, CONUS.zoom)
-  }, [bbox, map])
+    const wide = map.getSize().x > 900
+    const bounds = bbox ? [[bbox[1], bbox[0]], [bbox[3], bbox[2]]] : LOWER_48
+    const options = { maxZoom: 11, ...(wide ? { paddingTopLeft: [380, 80], paddingBottomRight: [bbox ? 380 : 30, 90] } : { padding: [8, 8] }) }
+    if (first.current || matchMedia('(prefers-reduced-motion: reduce)').matches) map.fitBounds(bounds, { ...options, animate: false })
+    else map.flyToBounds(bounds, { ...options, duration: 1.2 })
+    first.current = false
+  }, [bbox, map, resetKey])
+  useEffect(() => {
+    const observer = new ResizeObserver(() => map.invalidateSize())
+    observer.observe(map.getContainer())
+    return () => observer.disconnect()
+  }, [map])
   return null
 }
 
-export default function NationalMap({ data, basemap, selected, onSelect }) {
-  const [tileError, setTileError] = useState(false)
+export default function NationalMap({ data, layers, basemap, selected, onSelect, resetKey, onTileError }) {
   const active = data.fires.find(fire => fire.incident.id === selected)
-  return <div className="map-wrap">
-    <MapContainer center={CONUS.center} zoom={CONUS.zoom} scrollWheelZoom={false} aria-label="Modeled risk regions for every active fire in the contiguous United States">
-      {basemap && <TileLayer attribution={CREDIT} url={BASEMAP} eventHandlers={{ tileerror: () => setTileError(true) }} />}
-      {basemap && <TileLayer url={LABELS} />}
-      <FlyTo bbox={active?.incident.bbox} />
-      {data.fires.map(fire => bands.map(([key, color, fillOpacity]) => <GeoJSON key={`${fire.incident.id}-${key}`} data={fire.risk_polygons[key]} style={{ color, weight: 1.5, fillOpacity }} eventHandlers={{ click: () => onSelect(fire.incident.id) }}><Tooltip>{fire.incident.name ?? fire.incident.id} · {key === 'current' ? 'current modeled risk region' : `modeled risk region · +${key.slice(1)}h`}</Tooltip></GeoJSON>))}
-      {active?.fire_points.features.map((feature, i) => {
+  return <MapContainer className={`ops-map base-${basemap}`} bounds={LOWER_48} zoomSnap={0.25} zoomControl={false} aria-label="Modeled risk regions for active fires in the lower 48 states">
+    <Basemap kind={basemap} labels="places" onTileError={onTileError} />
+    <Frame bbox={active?.incident.bbox} resetKey={resetKey} />
+    <Pane name="bands" className="ops-bands" style={{ zIndex: 300 }}>
+      {data.fires.map(fire => FIRE_BANDS.map(({ key, color, fill, weight, dash }) => layers[key] &&
+        <GeoJSON key={`${fire.incident.id}-${key}`} data={fire.risk_polygons[key]} style={{ color, weight, fillColor: color, fillOpacity: fill, dashArray: dash }} eventHandlers={{ click: () => onSelect(fire.incident.id) }} />))}
+    </Pane>
+    <Pane name="detections" style={{ zIndex: 420 }}>
+      {layers.detections && active?.fire_points.features.map((feature, i) => {
         const age = detectionAge(feature.properties.acq_time)
-        return <CircleMarker key={i} center={[feature.geometry.coordinates[1], feature.geometry.coordinates[0]]} radius={4} pathOptions={{ color: '#fff', weight: 1, fillColor: age.color, fillOpacity: 1 }}><Tooltip>Satellite detection · {age.label} · {feature.properties.frp} MW</Tooltip></CircleMarker>
+        return <CircleMarker key={`${selected}-${i}`} center={[feature.geometry.coordinates[1], feature.geometry.coordinates[0]]} radius={5} pathOptions={{ color: '#17212a', weight: 1.5, fillColor: age.color, fillOpacity: 1 }}><Tooltip className="ops-tip">Seen {age.label}, {feature.properties.frp} MW</Tooltip></CircleMarker>
       })}
-      {data.fires.map(fire => {
-        const chosen = fire.incident.id === selected
-        return <CircleMarker key={fire.incident.id} center={[fire.incident.lat, fire.incident.lon]} radius={radiusFor(fire.incident, chosen)} pathOptions={{ color: '#fff', weight: chosen ? 3 : 1.5, fillColor: '#bd3926', fillOpacity: chosen ? 1 : 0.9 }} eventHandlers={{ click: () => onSelect(fire.incident.id) }}><Tooltip>{fire.incident.name ?? fire.incident.id}{fire.incident.acres ? ` · ${fire.incident.acres.toLocaleString()} ac` : ''} · {fire.summary.area_km2.h6} km² modeled at +6h</Tooltip></CircleMarker>
-      })}
-    </MapContainer>
-    {active && <div className="wind"><span aria-hidden="true" style={{ transform: `rotate(${active.summary.wind_toward_deg}deg)` }}>↑</span><div><strong>{active.summary.wind_speed_kmh} km/h</strong><small>Toward {active.summary.primary_spread_direction}</small></div></div>}
-    {(!basemap || tileError) && <div className="map-notice">{basemap ? 'Basemap unavailable.' : 'Offline map.'} Fire overlays remain available.</div>}
-    <div className="map-legend">
-      <strong>Modeled risk regions</strong>
-      <div>{bands.toReversed().map(([key, color]) => <span key={key}><i style={{ background: color }} />{key === 'current' ? 'Current' : `+${key.slice(1)}h`}</span>)}</div>
-      <small>Cumulative: +6h contains +3h contains +1h. Modeled from satellite detections, wind, fuel and terrain — not a fire boundary.</small>
-      {active && <><strong className="legend-sub">Detections, by age</strong><div>{DETECTION_AGES.map(([label, color]) => <span key={label}><i className="dot" style={{ background: color }} />{label}</span>)}</div></>}
-      <small>Marker size is the fire&rsquo;s reported acreage.</small>
-    </div>
-  </div>
+    </Pane>
+    <Pane name="fires" style={{ zIndex: 450 }}>
+      {/* The chosen fire is drawn in full, so its marker would only cover it. */}
+      {data.fires.filter(fire => fire !== active).map(fire =>
+        <CircleMarker key={fire.incident.id} center={[fire.incident.lat, fire.incident.lon]} radius={radiusFor(fire.incident)} pathOptions={{ color: '#fff', weight: 1.75, fillColor: '#f4431c', fillOpacity: 0.95 }} eventHandlers={{ click: () => onSelect(fire.incident.id) }}>
+          <Tooltip className="ops-tip">{title(fire.incident)}{fire.incident.acres ? `, ${fire.incident.acres.toLocaleString()} acres` : ''}. {fire.summary.area_km2.h6} km² in 6 h</Tooltip></CircleMarker>)}
+    </Pane>
+  </MapContainer>
 }

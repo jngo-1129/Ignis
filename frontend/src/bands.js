@@ -1,7 +1,3 @@
-// Drawn largest first: h6 -> h3 -> h1 -> current, so the inner bands stay
-// visible on top of the cumulative regions that contain them.
-export const bands = [['h6', '#e9b949', 0.15], ['h3', '#e88936', 0.25], ['h1', '#dc503c', 0.35], ['current', '#962f32', 0.6]]
-
 // Detections are coloured by how old the observation is. A six-hour
 // projection from a pass this morning is a different claim than the same
 // projection from a two-day-old one, and the map should say which it is.

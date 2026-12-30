@@ -18,7 +18,7 @@ The default view, in `src/ops/`: a full-screen map with the planner on the left,
 the route on the right and a timeline below. It uses only the 2018 Camp Fire
 replay (`GET /camp`, `GET /camp/fire/{key}`, `POST /camp/plan`): twelve times
 from 10:30 AM to 4:00 PM, the 2018 road network and shelters that opened that
-day. The hand-drawn demo stays in the scenario view.
+day. The hand-drawn demo is on the Assistant page.
 
 - Every time is planned in one request, so the timeline shows when the way out
   closes. The slider lands on those times and never interpolates.
@@ -33,28 +33,32 @@ day. The hand-drawn demo stays in the scenario view.
 - The vegetation layer covers the older, smaller Paradise area only.
 - Geometry checks: `node --test src/ops/geo.test.js`.
 
-## Live national view
+## The other three pages
 
-A second tab, `Live · every US fire`, draws `GET /fires`: every fire currently
-burning in the contiguous US, each with the same cumulative bands as the
-scenario view. Added by Justin alongside the engine change that produced the
-endpoint; the scenario view and its components are untouched apart from the
-band palette moving to `src/bands.js` so both maps can import it.
+All four pages share one design, in `src/ops/`: a full-screen map (`Basemap`)
+with a top bar (`Bar`), floating panels, wind and area figures (`Conditions`)
+and a map key that also switches layers (`Legend`). `ops.css` is the only
+stylesheet. Warm colors always mean fire. Below 1000 px the panels stack.
 
-The view is built around the things a fire map has to answer at a glance, and
-most of them were borrowed from studying mapofire.com: markers sized by the
-fire's reported acreage, satellite detections coloured by how old the
-observation is (under 12 h / 12-24 h / over 24 h), every timestamp shown as
-"7 h ago" with the absolute UTC stamp on hover, and a detail panel per fire
-with status, containment, the modeled +1/+3/+6h areas and a "how fresh is
-this" block. Selecting a fire sets `?fire=<id>` and the tab title, so a link
-opens on that fire.
+- **Assistant** (`AssistantView.jsx`): the chat beside the hand-drawn practice
+  fire, using the evacuation map's own `OpsMap` and `RouteCard`. On a phone the
+  chat comes before the map. The Camp Fire growth chart needs the optional
+  history database and says so when it is missing.
+- **Model accuracy** (`PalisadesView.jsx`): the 2025 Palisades Fire in four
+  passes. The strip along the bottom scores every pass on one scale and picks
+  the pass on the map. Scores from a fitted model are hatched and say `fitted`.
+  Model colors are set in `palisades.js`; the ones in the payload suit a white
+  page.
+- **Live US fires** (`NationalView.jsx`): below.
 
-The basemap is Esri's Light Gray Canvas, base plus labels. It is desaturated
-on purpose -- the risk bands and detections should be the only saturated
-things on screen. CARTO's `light_all` would be the obvious choice and now
-stamps "API KEY REQUIRED" across every tile, which only shows up in a
-screenshot.
+## Live US fires
+
+Draws `GET /fires`: the highest-ranked fires burning now, each with the same
+cumulative bands as the evacuation map. Markers are sized by the fire's reported
+acreage, satellite detections are colored by how old they are, and every time
+reads as "7 h ago" with the exact UTC time on hover. Most small fires have no
+official record, so their coordinates stand in for a name. Selecting a fire sets
+`?fire=<id>` and the tab title, so a link opens on that fire.
 
 `/fires` is fetched on first open rather than on mount — it is a live run over
 the whole country and takes up to a minute cold, then ~10 s behind the API's
@@ -64,14 +68,10 @@ zones and UTC is the clock the satellite passes report in. Payload shape is in
 
 ## Offline preview
 
-Run `VITE_OFFLINE=true npm run dev` or `VITE_OFFLINE=true npm run build` to disable external map tiles by default. The backend must be running locally; it serves the demo fire and routes without internet access. The fuel overlay is bundled with the frontend. The street basemap checkbox can also disable tiles. There is no bundled street map: overlays remain available on a neutral background offline. Tile failures display a visible notice.
+Run `VITE_OFFLINE=true npm run dev` or `VITE_OFFLINE=true npm run build` to disable external map tiles by default. The backend must be running locally; it serves the demo fire and routes without internet access. The fuel overlay is bundled with the frontend. The `No basemap` choice in the map key also turns tiles off. No map imagery is bundled: fire and route layers stay on a plain background offline, and failed tiles show a notice.
 
-The demo is explicitly fictional, shows dated observations in Pacific time, and must not be used for navigation. Household details typed into the chat go to the backend, which sends them to Anthropic to generate a reply. The frontend holds no API keys and stores nothing. Basemap tiles, when enabled, request OpenStreetMap resources.
+The demo is explicitly fictional, shows dated observations in Pacific time, and must not be used for navigation. Household details typed into the chat go to the backend, which sends them to Anthropic to generate a reply. The frontend holds no API keys and stores nothing. Basemap tiles, when enabled, come from Esri.
 
 ## Integration handoff
 
-The map accepts `fire`, `plan`, `layers`, and `basemap` props; the route panel accepts `plan`. These consume the brief's payload shape. Both come from the backend. Do not silently fall back to fictional routes when live requests fail. Shelter map position currently comes from the recommended demo line's endpoint; live shelter coordinates need to be confirmed with Backend. Fuel bounds use Leaflet `[lat, lon]` order; all route/fire geometry remains GeoJSON `[lon, lat]`.
-
-## Browser verification
-
-Checked the rendered map, projected-layer toggle, fuel image overlay, offline notice, both route cards, persistent disclaimer, and a 390 px mobile viewport with no horizontal overflow. Browser console showed no application errors. These checks are not the full demo rehearsals required by milestone 9.
+`AssistantView` takes the `fire` and `plan` payloads as the backend sends them. Do not silently fall back to fictional routes when live requests fail. Shelters are drawn at the coordinates in the plan. Fuel bounds use Leaflet `[lat, lon]` order; all route/fire geometry remains GeoJSON `[lon, lat]`.

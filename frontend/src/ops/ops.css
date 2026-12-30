@@ -1,5 +1,4 @@
-/* Operations map. Everything is scoped under .ops: the older views share the
-   page's global stylesheet and must not change. */
+/* The whole app: a full-screen map with panels floating over it. */
 .ops {
   --slate: #17212a;
   --slate-glass: rgb(20 29 37 / .93);
@@ -9,6 +8,8 @@
   --mist: #b4c2cc;
   --exit: #7fe3ff;
   --ember: #ff6a33;
+  /* Height the bottom strip keeps clear of the side panels. */
+  --foot: 208px;
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -32,8 +33,9 @@
 .ops h2 { font-size: 16px; font-weight: 600; margin: 0 }
 
 /* Map */
-/* .ops prefix outranks Leaflet's own position and App.css's fixed height. */
-.ops .ops-map { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; z-index: 0; background: #1b262f; cursor: crosshair; font: inherit }
+/* .ops prefix outranks Leaflet's own position. */
+.ops .ops-map { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; z-index: 0; background: #1b262f; font: inherit }
+.ops .ops-map.is-pickable { cursor: crosshair }
 .ops-map.base-satellite .leaflet-tile-pane { filter: saturate(.4) brightness(.62) contrast(1.08) }
 .ops-map.base-terrain .leaflet-tile-pane { filter: brightness(1.15) }
 /* Hard light keeps the ground visible through the fire. */
@@ -67,7 +69,7 @@
 .ops-notice { margin-left: auto; color: var(--paper); font-weight: 500 }
 
 /* Panels */
-.ops-panel { position: absolute; z-index: 2; top: 66px; max-height: calc(100% - 66px - 208px); overflow: auto; padding: 14px 16px; border-radius: 6px; background: var(--slate-glass); scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+.ops-panel { position: absolute; z-index: 2; top: 66px; max-height: calc(100% - 66px - var(--foot)); overflow: auto; padding: 14px 16px; border-radius: 6px; background: var(--slate-glass); scrollbar-width: thin; scrollbar-color: var(--line) transparent }
 .ops-plan { left: 12px; width: 292px }
 .ops-plan h2:not(:first-child) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line) }
 .ops-plan form { display: flex; gap: 6px; margin-top: 8px }
@@ -99,7 +101,7 @@
 .ops-conditions svg { width: 17px; height: 17px; margin-right: 7px; vertical-align: -1px; fill: none; stroke: currentColor; stroke-width: 2.5 }
 
 /* Live check for the person looking, first on a phone */
-.ops-nearby { top: 142px; left: 316px; width: 322px; max-height: calc(100% - 142px - 208px) }
+.ops-nearby { top: 142px; left: 316px; width: 322px; max-height: calc(100% - 142px - var(--foot)) }
 .ops-nearby button { width: 100%; min-height: 44px; border: 0; border-radius: 4px; background: var(--paper); color: var(--slate); font-weight: 600 }
 .ops-nearby p, .ops-nearby h2, .ops-nearby ul { margin: 8px 0 0 }
 .ops-nearby ul { padding-left: 18px }
@@ -177,7 +179,94 @@
 .ops-stop.is-now { color: var(--paper) }
 .ops-disclaimer { padding: 6px 0 7px; text-align: center; font-size: 13px; color: var(--paper); text-shadow: 0 0 4px #000, 0 0 2px #000 }
 
+/* Pages with only a map key at the bottom */
+.is-short-foot { --foot: 84px }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.ops-panel > p { margin-top: 6px }
+.ops .ops-link { height: auto; min-width: 0; padding: 0; background: none; color: var(--paper); font-weight: 600; text-decoration: underline; text-underline-offset: 3px }
+.ops .ops-link:hover:not(:disabled) { background: none; color: #fff }
+.ops-limits p { margin-top: 6px; color: var(--mist) }
+.ops-limits :is(p, ul) { font-size: 14px }
+
+/* Live US fires */
+.ops-fires { left: 12px; width: 352px }
+.ops-fires-key { display: flex; justify-content: space-between; margin-top: 12px; padding-bottom: 5px; border-bottom: 1px solid var(--line); color: var(--mist); font-size: 13px }
+.ops-fires > ul { list-style: none; margin: 4px -8px 0; padding: 0 }
+.ops-fires > ul button { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; min-height: 44px; padding: 5px 8px; border: 0; border-radius: 4px; background: none; text-align: left; line-height: 1.3 }
+.ops-fires > ul button:hover { background: var(--slate-raised) }
+.ops-fires > ul button[aria-pressed=true] { background: var(--paper); color: var(--slate) }
+.ops-fires > ul button[aria-pressed=true] span { color: #44545f }
+.ops-fires strong, .ops-fires b { font-weight: 600 }
+.ops-fires button span { grid-column: 1 / -1; color: var(--mist); font-size: 14px }
+.ops-fire-head { display: flex; align-items: start; justify-content: space-between; gap: 12px }
+.ops .ops-fire-head h2 { font: 600 27px/1.1 "Barlow Semi Condensed", Barlow, sans-serif }
+.ops-fire-head button { flex: none; width: 32px; height: 32px; margin: -4px -6px 0 0; border: 0; border-radius: 4px; background: var(--slate-raised); font-size: 20px; line-height: 1 }
+.ops-fire-head button:hover { background: var(--line) }
+.ops-growth { margin-top: 12px }
+.ops-growth div { display: grid; grid-template-columns: 34px 1fr 84px; align-items: center; gap: 8px; height: 25px }
+.ops-growth span { color: var(--mist) }
+.ops-growth i { height: 13px; min-width: 2px; border-radius: 2px }
+.ops-growth b { font-weight: 600; text-align: right }
+.band-current { background: #f4431c }
+.band-h1 { background: #ff842b }
+.band-h3 { background: #ffb04d }
+.band-h6 { background: #ffd48a }
+.ops-fire .ops-facts dd { text-align: right }
+.ops-ages { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--mist); font-size: 14px }
+.ops-ages span { display: flex; align-items: center; gap: 6px }
+.ops-ages i { width: 9px; height: 9px; border-radius: 50% }
+
+/* Model accuracy: the passes and their scores sit where the timeline does. */
+.ops-accuracy { --foot: 236px }
+.ops-scores { align-items: stretch; gap: 8px; padding: 10px }
+.ops-models { display: grid; grid-template-rows: 22px 20px; grid-auto-rows: 22px; flex: none; width: 206px; padding: 8px 0 8px 8px; line-height: 22px; white-space: nowrap }
+.ops-scores strong { font-weight: 600; font-size: 16px }
+.ops-scores small { color: var(--mist); font-size: 13px; line-height: 20px }
+.ops-scores button { flex: 1; min-width: 0; display: grid; grid-template-rows: 22px 20px; grid-auto-rows: 22px; padding: 8px 10px; border: 0; border-radius: 4px; background: none; text-align: left; line-height: 22px; white-space: nowrap }
+.ops-scores button:hover { background: var(--slate-raised) }
+.ops-scores button[aria-pressed=true] { background: var(--slate-raised); box-shadow: inset 0 3px var(--paper) }
+.ops-score { display: flex; align-items: center; gap: 7px }
+.ops-score em { display: none; font-style: normal }
+.ops-score i { height: 13px; min-width: 2px; border-radius: 2px; background: var(--key) }
+.ops-score b { font-weight: 600; font-size: 14px }
+.ops-score.is-fitted i { background: repeating-linear-gradient(-45deg, var(--key) 0 2px, transparent 2px 6px); box-shadow: inset 0 0 0 1px var(--key) }
+.ops-score.is-fitted b { font-weight: 400; color: var(--mist) }
+.ops-table { width: 100%; margin-top: 10px; border-collapse: collapse }
+.ops-table caption { padding: 8px 0 4px; border-top: 1px solid var(--line); text-align: left; color: var(--mist); font-size: 14px }
+.ops-table :is(th, td) { padding: 2px 0; font-weight: 500; text-align: left; vertical-align: top; line-height: 1.35 }
+.ops-table thead th { color: var(--mist); font-weight: 400; font-size: 13px }
+.ops-table :is(th, td):not(:first-child) { padding-left: 10px; text-align: right; white-space: nowrap }
+.ops-table td { font-weight: 600 }
+
+/* Assistant */
+.ops-side { position: absolute; z-index: 2; top: 66px; right: 12px; width: 338px; max-height: calc(100% - 66px - var(--foot)); overflow: auto; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+.ops-side .ops-panel { position: static; flex: none; width: auto; max-height: none }
+.ops-chat { left: 12px; width: 372px; display: flex; flex-direction: column }
+.ops-assistant .ops-conditions { left: 396px }
+.ops-chat .ops-chat-log { flex: 1 1 auto; min-height: 120px; margin-top: 10px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+.ops-chat-log p { width: fit-content; max-width: 92%; white-space: pre-wrap; overflow-wrap: anywhere }
+.ops-chat-log p + p { margin-top: 10px }
+.ops-chat-log .is-user { margin-left: auto; padding: 8px 12px; border-radius: 6px; background: var(--slate-raised) }
+.ops-chat-log .is-pending { color: var(--mist) }
+.ops-chat form { flex: none; display: grid; gap: 8px; margin-top: 10px }
+.ops-chat textarea { width: 100%; padding: 9px 11px; border: 1px solid #6d808e; border-radius: 4px; background: #0f171d; color: inherit; font: inherit; resize: vertical }
+.ops-chat textarea::placeholder { color: #93a3ae }
+.ops-chat textarea:focus-visible { outline: 2px solid #fff; outline-offset: 2px }
+.ops .ops-primary { min-height: 44px; border: 0; border-radius: 4px; background: var(--paper); color: var(--slate); font-weight: 600 }
+.ops-example { flex: none; margin-top: 8px; padding: 9px 12px; border: 0; border-radius: 4px; background: var(--slate-raised); text-align: left }
+.ops-example:hover { background: var(--line) }
+.ops-example strong { display: block; font-weight: 600 }
+.ops-chat > .ops-hint { flex: none }
+.ops-history figure { margin: 10px 0 0 }
+.ops-history figcaption { color: var(--mist); font-size: 14px; line-height: 1.35 }
+.ops-history svg { display: block; width: 100%; margin-top: 4px }
+.ops-history .grid { stroke: var(--line) }
+.ops-history .tick { fill: var(--mist); font-size: 12px }
+.ops-history .series { fill: none; stroke-width: 2 }
+.ops-history .direct-label { font-size: 12px; font-weight: 600 }
+
 .ops-boot { padding: 110px 40px }
+.ops-boot p { max-width: 60ch }
 .ops-boot h1 { font-size: 30px; font-weight: 600; margin-bottom: 10px }
 
 @media (max-width: 1280px) {
@@ -198,7 +287,20 @@
   .ops-conditions div { flex: 1 }
   .ops-foot { order: 2 }
   .ops-route-card { order: 3 }
-  .ops-plan { order: 4 }
+  .ops-plan, .ops-fires { order: 4 }
+  /* A picked fire goes straight under the map, above the list it came from. */
+  .ops-fire { order: 1 }
+  /* Someone asking for help should not have to scroll past a map to do it. */
+  .ops-chat { order: -1 }
+  .ops-chat .ops-chat-log { max-height: 50vh }
+  .ops-side { position: static; flex: none; order: 3; width: auto; max-height: none; gap: 0; overflow: visible }
+  .ops-side .ops-panel { order: 0 }
+  .ops-models { display: none }
+  .ops-scores { gap: 6px; padding: 8px 6px }
+  .ops-score { flex-wrap: wrap; gap: 0 7px }
+  .ops-score em { display: block; flex: 0 0 100% }
+  .ops-scores button { white-space: normal; grid-auto-rows: auto; row-gap: 2px }
+  .ops-disclaimer { padding-inline: 14px; text-shadow: none }
   .ops-timeline { flex-direction: column; align-items: stretch; gap: 14px; border-radius: 0; padding-inline: 14px }
   .ops-track-name { display: none }
   .ops-tracks { grid-template-columns: 1fr }

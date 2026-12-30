@@ -9,3 +9,15 @@ export const FIRE_BANDS = [
 
 const clockFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' })
 export const clock = iso => clockFormat.format(new Date(iso))
+
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services'
+export const TILES = {
+  satellite: { url: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, credit: 'Imagery &copy; Esri, Maxar, Earthstar Geographics', native: 18 },
+  terrain: { url: `${ESRI}/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}`, credit: 'Terrain &copy; Esri, USGS', native: 15 },
+}
+export const LABELS = {
+  roads: `${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`,
+  places: `${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`,
+}
+export const BASEMAPS = [['satellite', 'Satellite'], ['terrain', 'Terrain'], ['none', 'No basemap']]
+export const FIRST_BASEMAP = import.meta.env?.VITE_OFFLINE === 'true' ? 'none' : 'satellite'
