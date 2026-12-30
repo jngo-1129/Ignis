@@ -24,8 +24,9 @@ const CUT_ICON = icon('is-cut', '<svg viewBox="0 0 20 20"><path d="m5 5 10 10M15
 function fit(map, focus, animate) {
   const wide = map.getSize().x > 900
   // Padded by half again, so the fire around the route stays in view.
+  // The top padding clears the "Use my location" panel.
   map.fitBounds(focus ? L.latLngBounds(focus.map(latlng)).pad(0.5) : TOWN, wide
-    ? { paddingTopLeft: [330, 120], paddingBottomRight: [370, 230], animate }
+    ? { paddingTopLeft: [330, 270], paddingBottomRight: [370, 230], animate }
     : { padding: [12, 12], animate })
 }
 

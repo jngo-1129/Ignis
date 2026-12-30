@@ -4,7 +4,15 @@
 
 Ignis turns satellite fire detections, wind, fuel, and terrain into maps of where a fire could spread in the next 1, 3, and 6 hours, then plans evacuation routes that avoid the danger.
 
-![Ignis comparing its projection with the 2025 Palisades Fire](docs/palisades-view.png)
+![Evacuation map replaying the 2018 Camp Fire, with a route from Paradise to a shelter in Chico](docs/evacuation-map.png)
+
+*The evacuation map, replaying the 2018 Camp Fire on real roads, with shelters that opened that day.*
+
+<details><summary>On a phone</summary>
+
+<img src="docs/evacuation-map-phone.png" width="300" alt="The evacuation map at phone size">
+
+</details>
 
 > Experimental project. Not for real evacuations. Always follow official orders.
 
@@ -33,6 +41,10 @@ We replayed 123 U.S. wildfires from 2024 to 2026 that were not used to tune the 
 | Our build of the standard elliptical model | 0.116 | 68% | 6.5x | 94 of 123 fires |
 
 On ten large, well-known fires, Ignis scores 0.229 against 0.136 for the elliptical model.
+
+![Ignis comparing its projection with the 2025 Palisades Fire](docs/palisades-view.png)
+
+*The model accuracy page: four forecasts of the 2025 Palisades Fire against what satellites saw burn.*
 
 Most of the gain comes from using satellite data better: spreading only from the edge that is burning now, and faster where it burns hotter.
 
