@@ -2,9 +2,9 @@ const W = 760
 const H = 210
 const PAD = { top: 14, right: 16, bottom: 46, left: 44 }
 
-// Pass 1 is the calibration window: R0 was fitted on it, so its bars restate
-// the fit rather than scoring it. Hatched, not hidden -- dropping it would be
-// the cherry-pick the tab explicitly promises not to make.
+// The comparison models are fitted on pass 1, so their bars there restate the
+// fit rather than scoring it. Hatched, not hidden -- dropping them would be the
+// cherry-pick the tab explicitly promises not to make. Ignis is never fitted.
 const HATCH = 'fitted-hatch'
 
 export default function PalisadesScores({ data, step, onStep }) {
@@ -52,13 +52,14 @@ export default function PalisadesScores({ data, step, onStep }) {
           {models.map((model, m) => {
             const value = window.models[model].iou_growth
             const x = x0 + (groupW - barW * models.length - 4) / 2 + m * (barW + 2)
+            const restated = fitted && model !== 'Ignis'
             return <g key={model} style={{ color: data.colors[model] }}>
               <rect x={x} y={y(value)} width={barW}
                 height={Math.max(1, (H - PAD.bottom) - y(value))} rx="4"
-                fill={fitted ? `url(#${HATCH})` : data.colors[model]}
-                stroke={data.colors[model]} strokeWidth={fitted ? 1.5 : 0}>
+                fill={restated ? `url(#${HATCH})` : data.colors[model]}
+                stroke={data.colors[model]} strokeWidth={restated ? 1.5 : 0}>
                 <title>{model} · pass {index + 1} · growth IoU {value.toFixed(3)}
-                  {fitted ? ' (fitted, not a score)' : ''}</title>
+                  {restated ? ' (fitted, not a score)' : ''}</title>
               </rect>
             </g>
           })}
@@ -74,7 +75,7 @@ export default function PalisadesScores({ data, step, onStep }) {
       {models.map(model => <span key={model}>
         <i style={{ background: data.colors[model] }} />{model}
       </span>)}
-      <span className="legend-note"><i className="hatched" />Calibration window — restates the fit, not a score</span>
+      <span className="legend-note"><i className="hatched" />Fitted on this pass, not a score</span>
     </div>
   </figure>
 }

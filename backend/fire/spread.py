@@ -33,10 +33,10 @@ logger = logging.getLogger(__name__)
 BANDS = {"current": 0, "h1": 60, "h3": 180, "h6": 360}  # minutes
 
 # How far back of `seed_time` still counts as the same satellite pass. A VIIRS
-# granule is 6 minutes and a bbox this size falls inside one, but the swath is
-# stamped per detection, so the minutes spread. 10 keeps one pass together
-# without reaching the previous overpass, which is hours away.
-PASS_WINDOW_MIN = 10
+# granule is 6 minutes, but Suomi-NPP and NOAA-20 fly the same orbit ~50 minutes
+# apart and each sees pixels the other missed, so the pair is one look at the
+# fire. 180 joins them without reaching the previous overpass, ~12 h away.
+PASS_WINDOW_MIN = 180
 
 # 8-neighbourhood: (drow, dcol). Compass bearing of each step is derived from
 # it, so the wind term and the step length stay in sync.
@@ -63,6 +63,23 @@ WIND_EXPONENT = 3.0
 # hours will move faster than this. Re-fit per incident.
 R0_M_PER_MIN = 10.0
 
+# ---- The shipped forecast model (`project`). The constants above belong to the
+# older cos^3 kernel, which MAGI, validate.py and the benchmark still run.
+#
+#   rate = RATE * heat * (CREEP + (U / 20)^WIND_POWER * ellipse(theta; U))
+#               * exp(-DRYNESS * (RH - 30) / 30) * F_slope
+#
+# Chosen on nine development fires, then scored on ten others; see
+# benchmark.py and FINDINGS.md. The scores are flat around these values, so
+# among ties this set was picked for recall: it errs toward too much fire.
+RATE = 4.5  # m/min at 20 km/h, 30% RH, on flat ground, behind a 15 MW pixel
+CREEP = 0.1
+WIND_POWER = 1.4
+DRYNESS = 0.6
+HEAT_REF_MW = 15.0
+HEAT_POWER = 0.25
+QUIET_MW = 1.0  # a mapped perimeter edge no satellite currently sees burning
+
 
 def _step_propensity(wind_kmh: float, wind_toward_deg: float,
                      convergence_deg: float = 0.0) -> list[float]:
@@ -83,6 +100,20 @@ def _step_propensity(wind_kmh: float, wind_toward_deg: float,
     return factors
 
 
+def forecast_factors(winds, convergence_deg: float = 0.0) -> list[list[float]]:
+    """m/min per NEIGHBOURS direction, one row per forecast hour."""
+    from .elliptical import step_factors  # it imports NEIGHBOURS from here
+
+    rows = []
+    for wind in winds:
+        push = (wind.speed_kmh / 20) ** WIND_POWER
+        # Missing humidity means the neutral 30%, not bone dry.
+        dry = min(2.5, math.exp(-DRYNESS * ((30 if wind.rh is None else wind.rh) - 30) / 30))
+        rows.append([RATE * dry * (CREEP + push * f) for f in step_factors(
+            wind.speed_kmh, wind.toward_deg, convergence_deg)])
+    return rows
+
+
 def arrival_times(
     ignition: np.ndarray,
     wind_kmh: float,
@@ -94,6 +125,9 @@ def arrival_times(
     r0: float = R0_M_PER_MIN,
     step_factors: list[float] | None = None,
     convergence_deg: float = 0.0,
+    hourly: list[list[float]] | None = None,
+    offset_min: float = 0.0,
+    heat: np.ndarray | None = None,
 ) -> np.ndarray:
     """Minutes until fire reaches each cell. Unreached cells come back inf.
 
@@ -110,38 +144,89 @@ def arrival_times(
     reaches the built-in wind shape, because a caller supplying `step_factors`
     has already built them in the grid frame. 0 is right for a synthetic grid
     and wrong for a real one -- `Scene.convergence` has the real value.
-    """
-    if propensity is None:
-        propensity = np.ones(ignition.shape, dtype="float32")
-    rows, cols = ignition.shape
-    wind = (_step_propensity(wind_kmh, wind_toward_deg, convergence_deg)
-            if step_factors is None else step_factors)
-    lengths = [cell_m * math.hypot(dr, dc) for dr, dc in NEIGHBOURS]
 
-    arrival = np.full(ignition.shape, np.inf, dtype="float64")
-    arrival[ignition] = 0.0
-    queue = [(0.0, int(r), int(c)) for r, c in zip(*np.nonzero(ignition))]
-    queue.sort()
+    `hourly` is `step_factors` that change with time, one row per clock hour,
+    with minute 0 falling `offset_min` into the first; the last row holds after
+    it runs out. `heat` multiplies the spread rate of everything that burns
+    outward from a given ignition cell.
+
+    ponytail: with `heat`, a cell keeps the first front to reach it, so a hotter
+    front arriving later cannot overtake through it. Multi-label search if two
+    neighbouring fronts of very different intensity ever matter.
+    """
+    rows, cols = ignition.shape
+    shape3 = (len(NEIGHBOURS), rows, cols)
+    static = np.ones(shape3) if slope is None else slope.astype("float64")
+    if propensity is not None:
+        static = static * propensity
+    if hourly is None:
+        hourly = [_step_propensity(wind_kmh, wind_toward_deg, convergence_deg)
+                  if step_factors is None else step_factors]
+    hourly = [[r0 * f for f in row] for row in hourly]
+
+    # Flat Python lists behind a one-cell barrier border: no bounds checks and
+    # no numpy scalar boxing in the loop, which is ~5x on a real fire.
+    width = cols + 2
+    static = np.pad(static, ((0, 0), (1, 1), (1, 1))).reshape(len(NEIGHBOURS), -1).tolist()
+    burning = np.pad(ignition, 1)
+    inner = burning.copy()  # ringed by fire already, so it can spread nowhere
+    for step in NEIGHBOURS:
+        inner &= np.roll(burning, step, (0, 1))
+    arrival = np.where(burning, 0.0, np.inf).ravel().tolist()
+    source = np.pad(np.ones(ignition.shape) if heat is None else heat, 1).ravel().tolist()
+    queue = [(0.0, int(i), source[i]) for i in np.flatnonzero(burning & ~inner)]
+    steps = [(static[k], k, dr * width + dc, cell_m * math.hypot(dr, dc))
+             for k, (dr, dc) in enumerate(NEIGHBOURS)]
+    last = len(hourly) - 1
 
     while queue:
-        time, row, col = heappop(queue)
-        if time > arrival[row, col]:
+        time, cell, hot = heappop(queue)
+        if time > arrival[cell]:
             continue  # stale entry, already relaxed by a cheaper path
-        for index, ((drow, dcol), length, wind_factor) in enumerate(
-                zip(NEIGHBOURS, lengths, wind)):
-            r, c = row + drow, col + dcol
-            if not (0 <= r < rows and 0 <= c < cols):
-                continue
-            rate = r0 * wind_factor * propensity[r, c]
-            if slope is not None:
-                rate *= slope[index, r, c]
-            if rate <= 0:
-                continue  # non-burnable: fire does not enter this cell
-            candidate = time + length / rate
-            if candidate < arrival[r, c] and candidate <= horizon_min:
-                arrival[r, c] = candidate
-                heappush(queue, (candidate, r, c))
-    return arrival
+        first = min(int((time + offset_min) // 60), last)
+        for factor, k, move, length in steps:
+            target = cell + move
+            if factor[target] <= 0 or arrival[target] <= time:
+                continue  # non-burnable, or already burning
+            # Cross the cell hour by hour, so a wind shift bends the path.
+            at, left, hour = time, length, first
+            while True:
+                rate = hourly[hour][k] * factor[target] * hot
+                ends = (hour + 1) * 60 - offset_min if hour < last else math.inf
+                if rate > 0 and at + left / rate <= ends:
+                    at += left / rate
+                    break
+                if ends > horizon_min:
+                    at = math.inf
+                    break
+                left -= rate * (ends - at)
+                at, hour = ends, hour + 1
+            if at < arrival[target] and at <= horizon_min:
+                arrival[target] = at
+                heappush(queue, (at, target, hot))
+    return np.array(arrival).reshape(rows + 2, width)[1:-1, 1:-1]
+
+
+def heat_from_hotspots(hotspots, transform, shape_) -> np.ndarray:
+    """Spread-rate multiplier per ignition cell, from fire radiative power.
+
+    The hottest pixel over a cell wins. A cool pixel still spreads, only more
+    slowly: a delayed start scored better at 12 h, but it left the 1 h and 3 h
+    bands almost empty, and an evacuation map must not say that about ground
+    that is on fire.
+    """
+    power = np.full(shape_, QUIET_MW)
+    to_albers = Transformer.from_crs("EPSG:4326", "EPSG:5070", always_xy=True)
+    for spot in hotspots:
+        x, y = to_albers.transform(spot.lon, spot.lat)
+        col, row = int((x - transform.c) / transform.a), int((y - transform.f) / transform.e)
+        reach = max(1, int(round(spot.pixel_m / 2 / abs(transform.a))))
+        if 0 <= row < shape_[0] and 0 <= col < shape_[1]:
+            box = (slice(max(0, row - reach), row + reach + 1),
+                   slice(max(0, col - reach), col + reach + 1))
+            # GOES reports no power for some fire pixels; that is unknown, not cold.
+            power[box] = np.maximum(power[box], spot.frp if spot.frp > 0 else HEAT_REF_MW)
+    return np.clip((power / HEAT_REF_MW) ** HEAT_POWER, 0.1, 3.0)
 
 
 def seed_from_hotspots(hotspots, transform, shape_):
@@ -266,6 +351,11 @@ class Scene:
     # in the JSON payload: `contracts/` is shared and needs all three of us to
     # agree before a new key appears in it.
     degraded: tuple[str, ...] = ()
+    # What `project` needs beyond the older kernel. None on a hand-built Scene.
+    burned: np.ndarray | None = None  # known burned, no longer burning
+    heat: np.ndarray | None = None
+    winds: tuple[nws.Wind, ...] = ()  # hourly, the first one covering now
+    offset_min: float = 0.0  # how far into that first hour "now" is
 
     @property
     def cell_m(self) -> float:
@@ -275,6 +365,28 @@ class Scene:
     def convergence(self) -> float:
         """Grid-vs-true north for this raster; see `terrain.grid_convergence`."""
         return terrain.grid_convergence(self.transform, self.propensity.shape)
+
+
+def project(scene: Scene, horizon_min: float = max(BANDS.values()),
+            use_fuel: bool = True, use_slope: bool = True) -> np.ndarray:
+    """Arrival times from the shipped forecast model.
+
+    Three things separate it from `arrival_times` with the defaults, in the
+    order they turned out to matter: only the edge that is burning now spreads
+    and ground that already burned cannot burn again; hot edges run faster than
+    cool ones; and the wind and humidity follow the hourly forecast.
+    """
+    fuel = landfire.burnable(scene.codes) if use_fuel else np.ones(scene.codes.shape)
+    if scene.burned is not None:
+        fuel = np.where(scene.burned, 0.0, fuel)
+    arrival = arrival_times(
+        scene.ignition, 0.0, 0.0, cell_m=scene.cell_m, propensity=fuel,
+        slope=scene.slope if use_slope else None, horizon_min=horizon_min, r0=1.0,
+        hourly=forecast_factors(scene.winds or (scene.wind,), scene.convergence),
+        offset_min=scene.offset_min, heat=scene.heat)
+    if scene.burned is not None:
+        arrival[scene.burned] = 0.0  # still part of the current footprint
+    return arrival
 
 
 def gather(bbox=DEMO_BBOX, when: datetime | None = None,
@@ -348,15 +460,25 @@ def gather(bbox=DEMO_BBOX, when: datetime | None = None,
     if not seed:
         raise RuntimeError(f"no hotspots in {bbox} at {when or 'the latest pass'}")
 
-    lat = (bbox[1] + bbox[3]) / 2
-    lon = (bbox[0] + bbox[2]) / 2
-    wind = (nws.live(lat, lon) if live_mode
-            else nws.archived(lat, lon, seed_time, peak_window_h=peak_window_h))
+    # At the fire, not at the middle of the box: they can be 20 km apart.
+    lat = float(np.median([h.lat for h in seed]))
+    lon = float(np.median([h.lon for h in seed]))
+    now = datetime.now(timezone.utc) if live_mode else when.astimezone(timezone.utc)
+    try:
+        winds = tuple(nws.hourly(lat, lon, now, live_mode=live_mode))
+    except Exception:
+        # One steady wind is what this engine always ran on: worse, not useless.
+        logger.warning("hourly wind failed; holding one wind constant", exc_info=True)
+        degraded.append("hourly_wind_unavailable")
+        winds = (nws.live(lat, lon) if live_mode else
+                 nws.archived(lat, lon, seed_time, peak_window_h=peak_window_h),)
 
     # Fuel vintage follows the moment being modelled, not a constant: live
     # gets the newest, a replay gets the last one published before its fire.
     codes, profile = landfire.fetch("fuel", bbox=bbox,
                                     vintage=landfire.vintage_for(when))
+    known = seed_from_hotspots([h for h in hotspots if live_mode or h.acq_time <= when],
+                               profile["transform"], codes.shape)
     ignition = seed_from_hotspots(seed, profile["transform"], codes.shape)
     if perimeter is not None:
         ignition |= seed_from_perimeter(perimeter, profile["transform"], codes.shape)
@@ -368,8 +490,10 @@ def gather(bbox=DEMO_BBOX, when: datetime | None = None,
         slope=terrain.slope_factors(landfire.fetch("slope", bbox=bbox)[0],
                                    landfire.fetch("aspect", bbox=bbox)[0],
                                    NEIGHBOURS, convergence_deg=convergence),
-        transform=profile["transform"], wind=wind, seed=seed, seed_time=seed_time,
-        degraded=tuple(degraded))
+        transform=profile["transform"], wind=winds[0], seed=seed, seed_time=seed_time,
+        degraded=tuple(degraded), burned=known & ~ignition,
+        heat=heat_from_hotspots(seed, profile["transform"], codes.shape),
+        winds=winds, offset_min=now.minute)
 
 
 def assemble(scene: Scene, bands: dict, arrival: np.ndarray) -> dict:
@@ -404,12 +528,7 @@ def risk_payload(bbox=DEMO_BBOX, when: datetime | None = None,
     """
     scene = gather(bbox=bbox, when=when, peak_window_h=peak_window_h,
                    hotspots=hotspots, perimeter=perimeter)
-    arrival = arrival_times(
-        scene.ignition, scene.wind.speed_kmh, scene.wind.toward_deg,
-        cell_m=scene.cell_m,
-        propensity=scene.propensity if use_fuel else None,
-        slope=scene.slope if use_slope else None,
-        convergence_deg=scene.convergence)
+    arrival = project(scene, use_fuel=use_fuel, use_slope=use_slope)
     # Fail here rather than shipping bad polygons to an evacuation UI. The
     # guard is on this path only, not in assemble(), so it cannot break the
     # ensemble while that is still being written.

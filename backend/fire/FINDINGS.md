@@ -11,6 +11,75 @@ points at it rather than restating it, so the two can't drift. A session log at
 the end summarises every work block on the branch, including the MAGI ensemble
 track that ran in parallel.
 
+## The rebuilt forecast (2026-12-29): read this first
+
+`python -m backend.fire.benchmark` replaces three held-out windows of one fire
+with 48 windows (~12 h each) of ten fires that no constant was tuned on.
+Growth IoU, mean over fires:
+
+```
+                          IoU   area   caught   Ignis wins
+  Ignis                  0.229   2.6x    68%
+  Ignis before           0.152   2.9x    57%    10/10 fires, 40/48 windows
+  FARSITE-class ellipse  0.136   4.3x    68%    10/10 fires, 41/48 windows
+  Rothermel + ellipse    0.148   4.2x    66%    10/10 fires, 43/48 windows
+  plain circle           0.146   4.6x    71%    10/10 fires, 45/48 windows
+```
+
+- **The old model had no measurable skill.** A circle with no wind, fuel or
+  terrain tied it and the ellipse. Three windows could not show that.
+- **The old growth score was wrong.** Truth was everything ever detected and the
+  seed was one pass, so ground that burned days earlier counted as growth to be
+  predicted. Growth now means burned after the forecast was issued. Palisades
+  numbers below this section use the old definition and are superseded.
+- **What helped, in order:** spreading only from the edge burning now, with
+  burned ground as a barrier; fire radiative power as a speed; hourly HRRR wind
+  and humidity. Given those same inputs, the ellipse reached 0.183 against 0.218
+  in the pre-port run, so more than half of the gain is better use of the
+  observations, not better physics. Do not pitch it as a better wind kernel.
+- **The ellipse baselines are not a vendor's product**, as `elliptical.py` says.
+- **Still weak in absolute terms.** 0.229 is a modest overlap, and the footprint
+  averages 2.6x the observed growth. Settings tied on DEV, and the tie was
+  broken toward catching more fire.
+- **Not validated at 1 h and 3 h.** Overpasses are ~12 h apart. A version that
+  delayed cool pixels scored higher on DEV (0.213 vs 0.194 on the coarse search
+  grid) and was rejected because it left those two bands almost empty.
+- **GOES power is untested here.** A GOES pixel's power covers kilometres and is
+  read on the same scale as VIIRS.
+- `magi.py` and `validate.py` still run the old kernel.
+
+## A learned model, and a bigger test (2026-12-29)
+
+`experiments/` samples 620 wildfires over 5,000 acres; 352 had usable data. A
+gradient-boosted classifier (34 features per cell, including the shipped
+model's own arrival time) was trained on 228 fires from 2018-2023 and scored
+once on 123 fires, 400 windows, from 2024-2026. None of the 19 benchmark fires
+is in either set. Growth IoU, mean over fires:
+
+```
+                          IoU   area   caught   shipped model wins
+  learned                0.180  2.1x    51%     40/123 fires
+  Ignis (shipped)        0.167  2.0x    51%
+  Ignis before           0.131  4.2x    56%     90/123
+  Rothermel + ellipse    0.129  5.0x    61%     91/123
+  plain circle           0.125  4.7x    61%     95/123
+  FARSITE-class ellipse  0.116  6.5x    68%     94/123
+```
+
+- **Quote this table before the ten-fire one below.** Those ten are large, famous
+  fires, and 0.229 there is 0.167 on ordinary ones. The lead over every rival
+  holds (95% intervals exclude zero) but is smaller.
+- **The rivals catch more growth**, by drawing two to three times the area.
+- **The learned gain is real and small:** +0.013 [+0.008, +0.018], the same in
+  each test year, with no change in fire caught.
+- **Not shipped.** It learned from ~12 h gaps, so it has no basis for the 1 h and
+  3 h bands the contract needs, and it would add scikit-learn to the app.
+- **More of the same data will not fix this.** In cross-validation, told the
+  exact area each fire would grow, the learned model reached only 0.220 and the
+  physics 0.216. Which edge runs is mostly not in these inputs. New
+  observations (containment lines, fuel moisture, aircraft perimeters) are the
+  next thing to try, not another model on the same ones.
+
 ## The ablation
 
 `./.venv/Scripts/python.exe -m backend.fire.validate` scores wind-only against wind+fuel and

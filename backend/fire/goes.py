@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 
 import httpx
 import numpy as np
@@ -49,6 +50,11 @@ FIRE_CONFIDENCE = {
     10: "h", 11: "h", 12: "n", 13: "h", 14: "n", 15: "l",   # good, saturated,
     30: "h", 31: "h", 32: "n", 33: "h", 34: "n", 35: "l",   # cloudy, hi/med/lo
 }
+
+
+# The HDF5 library under these files is not thread-safe: two threads reading at
+# once deadlock, every time, and the API serves requests from threads.
+_HDF5 = Lock()
 
 
 class GoesError(RuntimeError):
@@ -106,10 +112,11 @@ def fetch(bbox=DEMO_BBOX, when: datetime | None = None) -> list[Hotspot]:
         cache_write(path, httpx.get(f"https://{bucket}.s3.amazonaws.com/{key}",
                                     timeout=90).content)
 
-    with rasterio.open(f'netcdf:"{path}":Mask') as dataset:
-        mask, transform, crs = dataset.read(1), dataset.transform, dataset.crs
-    with rasterio.open(f'netcdf:"{path}":Power') as dataset:
-        power = dataset.read(1, masked=True).filled(0.0)
+    with _HDF5:
+        with rasterio.open(f'netcdf:"{path}":Mask') as dataset:
+            mask, transform, crs = dataset.read(1), dataset.transform, dataset.crs
+        with rasterio.open(f'netcdf:"{path}":Power') as dataset:
+            power = dataset.read(1, masked=True).filled(0.0)
     return to_hotspots(mask, power, transform, crs, bbox,
                        scan_start(path.name), bucket)
 

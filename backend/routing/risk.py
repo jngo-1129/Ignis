@@ -1,6 +1,7 @@
 import math
 
 from pyproj import Transformer
+import shapely
 from shapely import STRtree
 from shapely.affinity import translate
 from shapely.geometry import shape
@@ -66,7 +67,9 @@ def score_graph(graph, fire, avoid_smoke=False):
         f"+proj=aeqd +lat_0={first['y']} +lon_0={first['x']} +datum=WGS84 +units=m",
         always_xy=True).transform
     edges = list(graph.edges(keys=True, data=True))
-    geometries = [transform(project, e['geometry']) for _, _, _, e in edges]
+    # One array call for every road: converting them singly was most of the work.
+    geometries = shapely.transform([e['geometry'] for _, _, _, e in edges],
+                                   lambda x, y: project(x, y), interleaved=False)
     index = STRtree(geometries)
     covered = unary_union([])
     for _, _, _, edge in scored.edges(keys=True, data=True):

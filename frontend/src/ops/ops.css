@@ -1,0 +1,222 @@
+/* Operations map. Everything is scoped under .ops: the older views share the
+   page's global stylesheet and must not change. */
+.ops {
+  --slate: #17212a;
+  --slate-glass: rgb(20 29 37 / .93);
+  --slate-raised: #24323d;
+  --line: #3a4a56;
+  --paper: #f1f5f7;
+  --mist: #b4c2cc;
+  --exit: #7fe3ff;
+  --ember: #ff6a33;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--slate);
+  color: var(--paper);
+  font: 400 15px/1.45 Barlow, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.ops button, .ops select, .ops input[type=text] {
+  font: inherit;
+  color: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.ops button { cursor: pointer }
+.ops button:disabled { cursor: default; opacity: .45 }
+.ops :is(button, select, input, a, summary):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.ops h2 { font-size: 16px; font-weight: 600; margin: 0 }
+
+/* Map */
+/* .ops prefix outranks Leaflet's own position and App.css's fixed height. */
+.ops .ops-map { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; z-index: 0; background: #1b262f; cursor: crosshair; font: inherit }
+.ops-map.base-satellite .leaflet-tile-pane { filter: saturate(.4) brightness(.62) contrast(1.08) }
+.ops-map.base-terrain .leaflet-tile-pane { filter: brightness(1.15) }
+/* Hard light keeps the ground visible through the fire. */
+.ops-bands { mix-blend-mode: hard-light }
+.ops-labels { opacity: .55 }
+.ops-map .leaflet-control-attribution { background: rgb(20 29 37 / .75); color: var(--mist); font-size: 11px }
+.ops-map .leaflet-control-attribution a { color: inherit }
+.ops-icon { display: grid; place-items: center }
+.ops-icon svg { width: 16px; height: 16px }
+.is-shelter, .is-goal { border-radius: 50%; border: 2px solid var(--slate); background: #e8eef2 }
+.is-shelter svg, .is-goal svg { fill: var(--slate) }
+.is-goal { background: var(--exit); box-shadow: 0 0 0 4px rgb(127 227 255 / .35) }
+.is-origin span { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 5px solid #0b6f92; box-shadow: 0 0 0 2px #fff }
+.is-cut { border-radius: 50%; background: #fff }
+.is-cut svg { stroke: #c22a08; stroke-width: 3.5; fill: none }
+.ops-tip.leaflet-tooltip { background: var(--slate); color: var(--paper); border: 0; font: 600 13px/1.3 Barlow, sans-serif; box-shadow: none }
+.ops-tip.leaflet-tooltip::before { border-left-color: var(--slate) }
+.ops-route { stroke-dasharray: 3000; animation: ops-draw .9s ease-out }
+@keyframes ops-draw { from { stroke-dashoffset: 3000 } to { stroke-dashoffset: 0 } }
+
+/* Top bar */
+.ops-bar {
+  position: absolute; inset: 0 0 auto; z-index: 3; height: 54px; padding: 0 20px;
+  display: flex; align-items: center; gap: 28px; background: var(--slate);
+}
+.ops-brand { font-size: 25px; font-weight: 600; letter-spacing: -.02em }
+.ops-nav { display: flex; gap: 4px; align-self: stretch }
+.ops-nav button { padding: 0 12px; border: 0; background: none; color: var(--mist); font-weight: 500; box-shadow: inset 0 -3px transparent }
+.ops-nav button:hover { color: var(--paper) }
+.ops-nav button[aria-pressed=true] { color: var(--paper); box-shadow: inset 0 -3px var(--paper) }
+.ops-notice { margin-left: auto; color: var(--paper); font-weight: 500 }
+
+/* Panels */
+.ops-panel { position: absolute; z-index: 2; top: 66px; max-height: calc(100% - 66px - 208px); overflow: auto; padding: 14px 16px; border-radius: 6px; background: var(--slate-glass); scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+.ops-plan { left: 12px; width: 292px }
+.ops-plan h2:not(:first-child) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line) }
+.ops-plan form { display: flex; gap: 6px; margin-top: 8px }
+.ops-plan input[type=text] { flex: 1; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid #6d808e; border-radius: 4px; background: #0f171d }
+.ops-plan input[aria-invalid=true] { border-color: var(--ember) }
+.ops-plan button { min-width: 38px; height: 38px; padding: 0 10px; border: 0; border-radius: 4px; background: var(--slate-raised) }
+.ops-plan button:hover:not(:disabled) { background: var(--line) }
+.ops-hint { margin-top: 6px; color: var(--mist); font-size: 14px }
+.ops-invalid { margin-top: 6px; color: #ffb396; font-size: 14px }
+.ops-people { display: flex; align-items: center; gap: 6px; margin: 6px 0 4px }
+.ops-people span { flex: 1 }
+.ops-people output { width: 30px; text-align: center; font-weight: 600 }
+.ops-check { display: flex; align-items: center; gap: 10px; min-height: 28px }
+.ops-check input { accent-color: var(--exit); width: 18px; height: 18px }
+.ops-shelters { list-style: none; margin: 5px 0 0; padding: 0 }
+.ops-shelters li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; line-height: 1.3 }
+.ops-shelters b { flex: none; font-weight: 500; font-size: 14px }
+.tone-muted, .tone-plain { color: var(--mist) }
+.tone-hot { color: #ff9a70 }
+.tone-go { color: var(--exit) }
+
+/* Conditions */
+.ops-conditions { position: absolute; z-index: 1; top: 66px; left: 316px; margin: 0; display: flex; border-radius: 6px; background: var(--slate-glass) }
+.ops-conditions div { padding: 9px 16px 10px }
+.ops-conditions div + div { border-left: 1px solid var(--line) }
+.ops-conditions dt { color: var(--mist); font-size: 13px }
+.ops-conditions dd { margin: 0; font: 600 23px/1.15 "Barlow Semi Condensed", Barlow, sans-serif }
+.ops-conditions small { font-size: 15px; font-weight: 500 }
+.ops-conditions svg { width: 17px; height: 17px; margin-right: 7px; vertical-align: -1px; fill: none; stroke: currentColor; stroke-width: 2.5 }
+
+/* Live check for the person looking, first on a phone */
+.ops-nearby { top: 142px; left: 316px; width: 322px; max-height: calc(100% - 142px - 208px) }
+.ops-nearby button { width: 100%; min-height: 44px; border: 0; border-radius: 4px; background: var(--paper); color: var(--slate); font-weight: 600 }
+.ops-nearby p, .ops-nearby h2, .ops-nearby ul { margin: 8px 0 0 }
+.ops-nearby ul { padding-left: 18px }
+.ops .ops-nearby.is-danger { background: var(--ember); color: #1c0a03 }
+
+/* Route */
+.ops-route-card { right: 12px; width: 322px }
+.ops-route-card > p { margin-top: 8px }
+.ops-route-card .ops-to { margin: 0; font-size: 17px; font-weight: 600 }
+.ops-route-card .ops-minutes { display: flex; align-items: baseline; gap: 8px; color: var(--exit); font: 600 84px/.95 "Barlow Semi Condensed", Barlow, sans-serif; letter-spacing: -.02em }
+.ops-minutes span { font-size: 28px; letter-spacing: 0 }
+.ops-minutes em { margin-left: auto; color: var(--paper); font: 500 20px/1 Barlow, sans-serif; letter-spacing: 0 }
+.ops-route-card .ops-changed { padding: 10px 12px; border-radius: 4px; background: var(--slate-raised) }
+.ops-roads { list-style: none; margin: 10px 0 0; padding: 0 }
+.ops-roads li { position: relative; padding: 2px 0 2px 24px; font-weight: 500 }
+.ops-roads li::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 4px; background: var(--exit) }
+.ops-roads li:first-child::before { top: 10px }
+.ops-roads li:last-child::before { bottom: 10px }
+.ops-roads li span { margin-left: 8px; padding: 0 7px 1px; border-radius: 3px; background: var(--exit); color: #06222e; font-size: 13px; font-weight: 600 }
+.ops-facts { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line) }
+.ops-facts div { display: flex; justify-content: space-between; padding: 1px 0 }
+.ops-facts dt { color: var(--mist) }
+.ops-facts dd { margin: 0; font-weight: 600 }
+.ops-limits { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px }
+.ops-limits summary { font-weight: 500 }
+.ops-limits ul { margin: 8px 0 0; padding-left: 18px; color: var(--mist) }
+.ops-limits li + li { margin-top: 6px }
+/* The one loud moment on the screen. */
+.ops-route-card.is-none { background: var(--ember); color: #1c0a03; font-size: 17px }
+.ops-route-card.is-none h2 { font: 600 50px/.98 "Barlow Semi Condensed", Barlow, sans-serif; letter-spacing: -.015em }
+.ops-route-card.is-none > p { margin-top: 14px }
+.ops-route-card.is-none .ops-urgent { padding-top: 14px; border-top: 2px solid #1c0a03; font-weight: 600 }
+
+/* Legend and timeline */
+.ops-foot { position: absolute; z-index: 2; inset: auto 12px 0 }
+.ops-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: fit-content; margin: 0 auto 8px; padding: 4px; border-radius: 6px; background: var(--slate-glass) }
+.ops-legend button, .ops-legend select { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border: 0; border-radius: 4px; background: none; font-size: 14px }
+.ops-legend select option { background: var(--slate) }
+.ops-legend :is(button, select):hover { background: var(--slate-raised) }
+.ops-legend button[aria-pressed=false] { color: var(--mist); text-decoration: line-through }
+.ops-legend button[aria-pressed=false] i { opacity: .3 }
+.ops-legend i { width: 13px; height: 13px; border-radius: 2px; background: var(--key) }
+.ops-legend .key-h6 { background: none; border: 2px dashed var(--key) }
+.ops-legend .key-detections { width: 7px; height: 7px; border-radius: 50% }
+.ops-legend .key-route { width: 18px; height: 5px }
+.ops-legend .key-shelters { border-radius: 50% }
+.ops-tile-error { width: fit-content; margin: 0 auto 8px; padding: 4px 10px; border-radius: 4px; background: var(--slate) }
+.ops-timeline { display: flex; align-items: center; gap: 26px; padding: 14px 20px 12px; border-radius: 6px; background: var(--slate-glass) }
+.ops-clock { display: flex; align-items: center; gap: 14px; flex: none; width: 236px }
+.ops-play { display: grid; place-items: center; width: 50px; height: 50px; border: 0; border-radius: 50%; background: var(--paper) }
+.ops-play:hover { background: #fff }
+.ops-play svg { width: 22px; fill: var(--slate) }
+.ops-clock strong { display: block; font: 600 35px/1 "Barlow Semi Condensed", Barlow, sans-serif; white-space: nowrap }
+.ops-clock span { color: var(--mist); font-size: 14px }
+.ops-tracks { flex: 1; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; align-items: start }
+.ops-track-name { color: var(--mist); font-size: 14px; line-height: 30px }
+.ops-lane { position: relative; height: 30px }
+.ops-window { position: absolute; inset-block: 0; padding: 0 10px; border: 0; border-radius: 3px; text-align: left; font-weight: 600 !important; white-space: nowrap; overflow: hidden }
+.ops .ops-window.route { background: #2a7690; color: #fff }
+.ops .ops-window.route.is-now { background: var(--exit); color: #06222e }
+.ops .ops-window.none { background: repeating-linear-gradient(-45deg, #6b2c17 0 7px, #57230f 7px 14px); color: #ffd9c9 }
+.ops .ops-window.none.is-now { background: var(--ember); color: #1c0a03 }
+.ops .ops-window.pending, .ops .ops-window.failed { background: var(--slate-raised) }
+.ops-scrub { position: relative; height: 62px }
+.ops-scrub input { position: absolute; left: -11px; top: 0; width: calc(100% + 22px); height: 24px; margin: 0; background: none; appearance: none; cursor: grab; z-index: 1 }
+.ops-scrub input:active { cursor: grabbing }
+.ops-scrub input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #6d808e }
+.ops-scrub input::-moz-range-track { height: 4px; border-radius: 2px; background: #6d808e }
+.ops-scrub input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -9px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px var(--slate) }
+.ops-scrub input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff }
+.ops-stop { position: absolute; top: 26px; white-space: nowrap; line-height: 1.25; color: var(--mist); pointer-events: none }
+.ops-stop::before { content: ""; position: absolute; left: 0; top: -21px; width: 2px; height: 14px; background: #6d808e }
+.ops-stop b { display: block; font-weight: 600 }
+.ops-stop small { font-size: 13px }
+.ops-stop.is-now { color: var(--paper) }
+.ops-disclaimer { padding: 6px 0 7px; text-align: center; font-size: 13px; color: var(--paper); text-shadow: 0 0 4px #000, 0 0 2px #000 }
+
+.ops-boot { padding: 110px 40px }
+.ops-boot h1 { font-size: 30px; font-weight: 600; margin-bottom: 10px }
+
+@media (max-width: 1280px) {
+  .ops-conditions div { padding-inline: 12px }
+  .ops-clock { width: 208px }
+  .ops-clock strong { font-size: 30px }
+}
+/* Below this there is no room to float panels over a map: map on top, the
+   route next, then time and planning. */
+@media (max-width: 1000px) {
+  .ops { overflow: auto; display: flex; flex-direction: column; padding-top: 54px }
+  .ops-bar { position: fixed; gap: 14px; padding: 0 12px; overflow-x: auto }
+  .ops-nav button { white-space: nowrap }
+  .ops-notice { white-space: nowrap }
+  .ops .ops-map { position: relative; inset: auto; flex: none; height: 46vh }
+  .ops-conditions, .ops-panel, .ops-foot { position: static; flex: none; width: auto; max-height: none; border-radius: 0; background: var(--slate) }
+  .ops-conditions { order: 1 }
+  .ops-conditions div { flex: 1 }
+  .ops-foot { order: 2 }
+  .ops-route-card { order: 3 }
+  .ops-plan { order: 4 }
+  .ops-timeline { flex-direction: column; align-items: stretch; gap: 14px; border-radius: 0; padding-inline: 14px }
+  .ops-track-name { display: none }
+  .ops-tracks { grid-template-columns: 1fr }
+  .ops-stop small { display: none }
+  /* The stops are too close to label at this width; the clock above
+     and the label under the handle carry the time. */
+  .ops-stop b { font-size: 13px }
+  .ops-stop:not(.is-now) { visibility: hidden }
+  .ops-tip { display: none }
+  .ops-legend { justify-content: flex-start; margin: 0; border-radius: 0 }
+  /* Twelve windows leave no room for words: colour and hatching carry it, and
+     the card below says it in full. The text stays for screen readers. */
+  .ops .ops-window { padding: 0; font-size: 0 }
+  .ops-stop:nth-last-of-type(-n+2) { transform: translateX(-55%) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ops-route { animation: none }
+}
+.ops .ops-scrub input:focus-visible { outline: none }
+.ops-scrub input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--slate), 0 0 0 6px #fff }
+.ops-scrub input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--slate), 0 0 0 6px #fff }

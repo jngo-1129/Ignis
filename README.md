@@ -4,7 +4,15 @@
 
 Ignis turns satellite fire detections, wind, fuel, and terrain into maps of where a fire could spread in the next 1, 3, and 6 hours, then plans evacuation routes that avoid the danger.
 
-![Ignis comparing its projection with the 2025 Palisades Fire](docs/palisades-view.png)
+![Evacuation map replaying the 2018 Camp Fire, with a route from Paradise to a shelter in Chico](docs/evacuation-map.png)
+
+*The evacuation map, replaying the 2018 Camp Fire on real roads, with shelters that opened that day.*
+
+<details><summary>On a phone</summary>
+
+<img src="docs/evacuation-map-phone.png" width="300" alt="The evacuation map at phone size">
+
+</details>
 
 > Experimental project. Not for real evacuations. Always follow official orders.
 
@@ -17,24 +25,32 @@ Ignis turns satellite fire detections, wind, fuel, and terrain into maps of wher
 
 ## How the spread model works
 
-The map is treated as a grid where each cell has a travel time for fire, based on wind, fuel, and slope. Dijkstra's algorithm finds the earliest time fire could reach every cell. One run gives all three time bands, so the 1-hour area always sits inside the 3-hour area, and the 3-hour inside the 6-hour.
+The map is treated as a grid where each cell has a travel time for fire, based on the hourly wind and humidity forecast, slope, how hot the fire edge is burning, and what cannot burn. Dijkstra's algorithm finds the earliest time fire could reach every cell. One run gives all three time bands, so the 1-hour area always sits inside the 3-hour area, and the 3-hour inside the 6-hour.
 
 Details: [backend/fire/README.md](backend/fire/README.md)
 
 ## How well does it work?
 
-We replayed the 2025 Palisades Fire and compared Ignis with our own implementation of the standard elliptical fire model. Scores are growth IoU, the overlap between predicted and observed new burn area (higher is better).
+We replayed 123 U.S. wildfires from 2024 to 2026 that were not used to tune the model: 400 forecasts of about 12 hours each. Scores are growth IoU, the overlap between predicted and observed new burn area (higher is better).
 
-| Window | Ignis | Elliptical model |
-|---|---|---|
-| Held out 1 (+10.9 h) | 0.128 | **0.176** |
-| Held out 2 (+12.0 h) | 0.346 | **0.429** |
-| Held out 3 (+10.9 h) | **0.370** | 0.274 |
-| **Average** | **0.28** | **0.29** |
+| Model | Average score | Growth caught | Area drawn vs. burned | Ignis scores higher on |
+|---|---|---|---|---|
+| **Ignis** | **0.167** | 51% | 2.0x | |
+| Rothermel + ellipse | 0.129 | 61% | 5.0x | 91 of 123 fires |
+| A plain circle | 0.125 | 61% | 4.7x | 95 of 123 fires |
+| Our build of the standard elliptical model | 0.116 | 68% | 6.5x | 94 of 123 fires |
 
-**The two performed about the same.** Ignis won one of three held-out windows. An earlier comparison showed Ignis winning every time, but we found that the baseline was using the wrong wind data, fixed it, and corrected the result.
+On ten large, well-known fires, Ignis scores 0.229 against 0.136 for the elliptical model.
 
-**Limits:** this is one fire and three test windows, and satellite detections understate the true burned area.
+![Ignis comparing its projection with the 2025 Palisades Fire](docs/palisades-view.png)
+
+*The model accuracy page: four forecasts of the 2025 Palisades Fire against what satellites saw burn.*
+
+Most of the gain comes from using satellite data better: spreading only from the edge that is burning now, and faster where it burns hotter.
+
+**Limits:** 0.167 is a modest overlap, and Ignis misses about half of the new growth. The other models catch more by drawing much larger areas. The 1-hour and 3-hour bands are untested, because satellites pass about every 12 hours. The rivals are our own implementations, not commercial products.
+
+Details and how to reproduce: [FINDINGS.md](backend/fire/FINDINGS.md)
 
 ## Run it
 

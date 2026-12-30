@@ -223,3 +223,13 @@ def test_live_falls_back_to_the_gridpoint_when_hrrr_is_unreachable(monkeypatch):
         "windDirection": {"values": [{"validTime": valid, "value": 45.0}]},
     }})
     assert nws.live(39.76, -121.62).speed_kmh == 35.0
+
+
+def test_hourly_starts_at_the_current_hour_and_flips_direction(monkeypatch):
+    day = _day("2018-11-08") | {"relative_humidity_2m": list(range(24))}
+    monkeypatch.setattr(nws.httpx, "get", lambda *a, **kw: SimpleNamespace(
+        raise_for_status=lambda: None, json=lambda: {"hourly": day}))
+    winds = nws.hourly(39.76, -121.62, CAMP.replace(hour=11), hours=3)
+    assert [w.observed_at[11:13] for w in winds] == ["11", "12", "13"]
+    assert [w.toward_deg for w in winds] == [225, 0, 225]
+    assert winds[1].speed_kmh == 40.0 and winds[1].rh == 12

@@ -1,16 +1,19 @@
 """Palisades Fire, January 2025: this engine against the standard model and the truth.
 
-Four windows on the fire's first three days. Each model is fitted once, on the
-first window, and scored on the three after it -- fitting and scoring the same
-window would make every IoU a restatement of the calibration, which is the rule
-`validate.py` already works under.
+Four windows on the fire's first three days. The baselines are fitted once, on
+the first window, and scored on the three after it. Ignis is not fitted to this
+fire at all: it runs the constants it ships with, which were chosen on other
+fires. One fire cannot rank models; `benchmark.py` scores ten.
+
+Every model starts from everything detected by the seed pass, and growth is
+only ground that burned after it.
 
 On the third comparison the honest answer is that it cannot be done from public
 data. No vendor publishes its spread predictions for a historical fire, so
 "compare against a commercial model" is not retrievable. What is public is the
 formulation underneath them -- see `elliptical.py`. The baseline here is that
 formulation, run through this engine's own solver on the same seed, wind and
-grid, so the only thing that differs is the shape of the wind term. It is not a
+grid as the previous Ignis. It is not a
 claim about what any vendor's product would have produced.
 
 Ground truth is the union of FIRMS detections up to the validation pass, the
@@ -35,7 +38,8 @@ from shapely.geometry import mapping, shape
 from shapely.ops import transform as shapely_transform
 from shapely.ops import unary_union
 
-from . import elliptical, firms, validate
+from ..weather import nws
+from . import elliptical, firms, spread, validate
 from .spread import _round_coords
 
 UTC = timezone.utc
@@ -63,28 +67,45 @@ SURFACE, RULE, GRID = "#fcfcfb", "#dededa", "#e8e8e4"
 
 
 def models(wind, convergence_deg: float = 0.0):
-    """The three configurations, with the ellipse built for THIS window's wind.
+    """The two baselines, with the ellipse built for THIS window's wind.
 
-    Recomputed per window rather than once: Ignis reads its wind out of each
-    window's setup, so an ellipse frozen at the calibration window would be
-    answering a different question from the model it is being compared with,
-    and the "same seed, same wind, only the shape differs" claim would be
-    false. Only R0 is carried across windows, because that is the one thing
+    Recomputed per window rather than once: an ellipse frozen at the
+    calibration window would be answering about different weather. Only R0 is carried across windows, because that is the one thing
     calibration is allowed to fix.
     """
     ellipse = elliptical.step_factors(wind.speed_kmh, wind.toward_deg,
                                       convergence_deg)
     return {
-        "Ignis": dict(use_fuel=True, use_slope=True, sf=None),
         "FARSITE-class": dict(use_fuel=True, use_slope=True, sf=ellipse),
         "FARSITE-class, no fuel/slope": dict(use_fuel=False, use_slope=False,
                                              sf=ellipse),
     }
 
 
+def ignis(setup: dict, seed_at: datetime) -> np.ndarray:
+    """The shipped forecast for one window, using only what was known at `seed_at`."""
+    seed = [h for h in setup["hotspots"] if 0 <= (seed_at - h.acq_time).total_seconds()
+            <= spread.PASS_WINDOW_MIN * 60]
+    transform, shape_ = setup["transform"], setup["codes"].shape
+    active = spread.seed_from_hotspots(seed, transform, shape_)
+    lat, lon = (float(np.median([getattr(h, k) for h in seed])) for k in ("lat", "lon"))
+    winds = tuple(nws.hourly(lat, lon, seed_at, live_mode=False,
+                             hours=int(setup["gap_min"] // 60) + 2))
+    scene = spread.Scene(
+        ignition=active, codes=setup["codes"], propensity=setup["fuel"],
+        slope=setup["slope"], transform=transform, wind=winds[0], winds=winds,
+        seed=seed, seed_time=seed_at, offset_min=seed_at.minute,
+        burned=setup["ignition"] & ~active,
+        heat=spread.heat_from_hotspots(seed, transform, shape_))
+    return spread.project(scene, setup["gap_min"]) <= setup["gap_min"]
+
+
 def run(peak_window_h: int = 8) -> dict:
     """Fit on window 1, score on the rest. Predictions are kept for the figure."""
     setups = [validate._setup(s, v, BBOX, peak_window_h) for s, v in WINDOWS]
+    for setup, (seed_at, _) in zip(setups, WINDOWS):
+        setup["ignition"] = validate.observed(  # all known fire, not one pass
+            setup["hotspots"], seed_at, setup["transform"], setup["truth"].shape)
     fit = setups[0]
     configured = models(fit["wind"], fit["convergence"])
 
@@ -92,6 +113,7 @@ def run(peak_window_h: int = 8) -> dict:
                                    fit["truth"].sum() * fit["cell_km2"],
                                    step_factors=cfg["sf"])
           for name, cfg in configured.items()}
+    r0 = {"Ignis": spread.RATE} | r0
 
     windows = []
     for index, (setup, (seed_at, validate_at)) in enumerate(zip(setups, WINDOWS)):
@@ -105,9 +127,11 @@ def run(peak_window_h: int = 8) -> dict:
             "observed_km2": round(setup["truth"].sum() * setup["cell_km2"], 1),
             "models": {}, "predictions": {}, "setup": setup,
         }
-        for name, cfg in models(setup["wind"], setup["convergence"]).items():
-            predicted = validate._predict(setup, cfg["use_fuel"], cfg["use_slope"],
-                                          r0[name], cfg["sf"])
+        predictions = {"Ignis": ignis(setup, seed_at)} | {
+            name: validate._predict(setup, cfg["use_fuel"], cfg["use_slope"],
+                                    r0[name], cfg["sf"])
+            for name, cfg in models(setup["wind"], setup["convergence"]).items()}
+        for name, predicted in predictions.items():
             window["models"][name] = {
                 "r0": r0[name],
                 "predicted_km2": round(predicted.sum() * setup["cell_km2"], 1),
@@ -309,8 +333,8 @@ def figure(result: dict, window_index: int = 2) -> Path:
     for offset, line in enumerate([
             f"Maps: seeded {window['seed_at'][:16].replace('T', ' ')}Z and projected "
             f"{window['gap_h']:.0f} h, on a window held out of calibration.",
-            "FARSITE-class is the Alexander/Finney ellipse run through the same solver, "
-            "seed and wind: the published formulation",
+            "FARSITE-class is the Alexander/Finney ellipse run through the same solver "
+            "and seed: the published formulation",
             "commercial tools are built on, not any vendor's output."]):
         fig.text(0.045, 0.912 - offset * 0.027, line, fontsize=9.2, color=MUTED)
 

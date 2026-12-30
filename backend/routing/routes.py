@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from itertools import islice
 
 import networkx as nx
+from shapely import prepare
 from shapely.geometry import LineString, Point, shape
 from shapely.ops import unary_union
 
@@ -101,7 +102,28 @@ def alternative_edges(graph, start, end, primary):
     return None
 
 
-def calculate_routes(request, fire, graph=None, *, evacuation_data=None, shelters=None, apply_orders=True):
+def blocked_region(fire):
+    """The current fire and the 1-hour region: no road may touch either."""
+    return unary_union([shape(f['geometry']) for band in ('current', 'h1')
+                        for f in fire['risk_polygons'][band]['features']])
+
+
+def passable_network(graph, fire, avoid_smoke=False):
+    """The scored roads left once everything the fire blocks is removed.
+
+    The slow part of a plan, and the same for every origin, so a caller with a
+    fixed set of fires can build it once and pass it to `calculate_routes`.
+    """
+    scored = score_graph(graph, fire, avoid_smoke=avoid_smoke)
+    blocked = blocked_region(fire)
+    prepare(blocked)
+    scored.remove_edges_from([(u, v, key) for u, v, key, edge in scored.edges(keys=True, data=True)
+                              if blocked.intersects(edge['geometry'])])
+    return scored
+
+
+def calculate_routes(request, fire, graph=None, *, evacuation_data=None, shelters=None, apply_orders=True,
+                     network=None):
     if request.mode == 'live' and not apply_orders:
         raise ValueError('Evacuation restrictions cannot be disabled for live routing')
     if not request.household.has_vehicle:
@@ -118,7 +140,7 @@ def calculate_routes(request, fire, graph=None, *, evacuation_data=None, shelter
     avoid_smoke = request.household.respiratory_sensitive
     origin, snap_distance = nearest_node(graph, request.origin.lat, request.origin.lon)
     current = unary_union([shape(f['geometry']) for f in fire['risk_polygons']['current']['features']])
-    blocked = unary_union([current] + [shape(f['geometry']) for f in fire['risk_polygons']['h1']['features']])
+    blocked = blocked_region(fire)
     origin_point = Point(request.origin.lon, request.origin.lat)
     if current.intersects(origin_point):
         raise ValueError('Origin is inside the modeled current fire region')
@@ -133,8 +155,11 @@ def calculate_routes(request, fire, graph=None, *, evacuation_data=None, shelter
         raise ValueError('Origin access enters an evacuation order or warning zone')
     if coverage is not None and not coverage.covers(origin_connector):
         raise ValueError('Origin access is outside evacuation data coverage')
-    scored = score_graph(graph, fire, avoid_smoke=avoid_smoke)
-    for u, v, key, edge in list(scored.edges(keys=True, data=True)):
+    if network is not None and (zones or coverage is not None):
+        # `passable_network` knows about fire only.
+        raise ValueError('A prepared network cannot be used with evacuation zones')
+    scored = network if network is not None else score_graph(graph, fire, avoid_smoke=avoid_smoke)
+    for u, v, key, edge in [] if network is not None else list(scored.edges(keys=True, data=True)):
         line = oriented_line(scored, u, edge)
         if (blocked.intersects(line) or not order_allows(line, zones, origin_point)
                 or (coverage is not None and not coverage.covers(line))):
@@ -217,6 +242,8 @@ def calculate_routes(request, fire, graph=None, *, evacuation_data=None, shelter
         warnings.append('Routes use a cached road network with estimated travel times; traffic and turn restrictions are not modeled.')
     if shelter.source == 'demo':
         warnings.append('Shelter capacity and availability are not verified; bundled shelters are fictional demonstration locations.')
+    elif shelter.source == 'historical':
+        warnings.append('This shelter opened for this fire according to reporting that day. When it filled up is not modeled.')
     else:
         warnings.append('FEMA status and nominal capacity are source reports, not guaranteed available beds; confirm with the operator.')
         warnings.append('The route ends at a road node near a reviewed entrance; the access connector is not a modeled driving route.')

@@ -12,6 +12,7 @@ import re
 import httpx
 NWS = "https://api.weather.gov"
 ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
+PAST_FORECAST = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 # NWS asks for a contact in the User-Agent and throttles anonymous callers.
 HEADERS = {"User-Agent": "Ignis wildfire evacuation demo (github.com/tscar43/Ignis)"}
@@ -20,6 +21,7 @@ class Wind:
     speed_kmh: float
     toward_deg: float  # already flipped from the reported "from" direction
     observed_at: str  # ISO8601 Z, for the contract's data_as_of.weather
+    rh: float | None = None  # relative humidity %, where the source has it
     @property
     def compass(self) -> str:
         points = ["north", "northeast", "east", "southeast",
@@ -52,6 +54,34 @@ def hrrr(lat: float, lon: float) -> Wind:
         toward_deg=_toward(now["wind_direction_10m"]),
         observed_at=now["time"] + ":00Z",
     )
+def hourly(lat: float, lon: float, start: datetime, hours: int = 8,
+           live_mode: bool = True) -> list[Wind]:
+    """HRRR wind and humidity hour by hour, from the hour containing `start`.
+
+    One wind held for the whole projection is wrong as soon as the wind turns,
+    which is when a fire map matters most.
+
+    Replay reads Open-Meteo's archive of past HRRR runs, which stitches the
+    first hours of each run together. That is a little better than the forecast
+    available at the time. On the six 2024-25 benchmark fires, wind forecast a
+    full day ahead scored 0.180 growth IoU against 0.183 for this archive.
+    """
+    start = start.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    names = ("wind_speed_10m", "wind_direction_10m", "relative_humidity_2m")
+    response = httpx.get(FORECAST if live_mode else PAST_FORECAST, timeout=60, params={
+        "latitude": lat, "longitude": lon, "models": "gfs_hrrr",
+        "hourly": ",".join(names), "wind_speed_unit": "kmh", "timezone": "UTC",
+        "start_date": start.date().isoformat(),
+        "end_date": (start + timedelta(hours=hours)).date().isoformat()})
+    response.raise_for_status()
+    body = response.json()["hourly"]
+    first = body["time"].index(start.strftime("%Y-%m-%dT%H:%M"))
+    rows = list(zip(body["time"], *(body[n] for n in names)))[first:first + hours]
+    # A null speed is a gap in the archive. Raise: the caller has a fallback,
+    # and a made-up calm would shrink the fire.
+    return [Wind(speed_kmh=round(speed, 1), toward_deg=_toward(direction),
+                 observed_at=stamp + ":00Z", rh=rh)
+            for stamp, speed, direction, rh in rows]
 _DURATION = re.compile(
     r"^P(?:(?P<days>\d+)D)?(?:T(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?"
     r"(?:(?P<seconds>\d+)S)?)?$")

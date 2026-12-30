@@ -5,8 +5,11 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .api import camp
 from .api.chat import reply as chat_reply
 from .api.timeseries import DatabaseUnavailable, fires as stored_fires, growth
+from .api.geocoding import GeocodeError, GeocodeUnavailable, lookup
+from .api.nearby import look_around
 from .api.evacuations import EvacuationsUnavailable, read_evacuations, origin_orders
 from .api.palisades_demo import (DemoUnavailable, PalisadesDemoRequest, PalisadesPlanResponse,
                                  ROUTING, demo_info, plan_demo)
@@ -17,7 +20,7 @@ from .models import (ChatRequest, GeocodeRequest, Household, Origin,
 from .routing.routes import calculate_routes
 from .shelters.shelters import find_shelters
 from .shelters.fema import ShelterUnavailable, access_report, read_catalogue
-from .routing.roads import RoadUnavailable, load_graph, read_graph, within
+from .routing.roads import RoadUnavailable, load_graph, nearest_node, read_graph, within
 from .fire.firms import DEMO_BBOX
 
 app = FastAPI(title='Ignis API', version='0.3.0')
@@ -30,6 +33,8 @@ app.add_middleware(CORSMiddleware,
 
 
 @app.exception_handler(RoadUnavailable)
+@app.exception_handler(FireUnavailable)
+@app.exception_handler(ShelterUnavailable)
 @app.exception_handler(DemoUnavailable)
 async def unavailable_dataset(request, exc):
     return JSONResponse(status_code=503, content={'detail': str(exc)})
@@ -55,6 +60,8 @@ def ready():
         find_shelters()
         demo_info()
         read_graph(ROUTING / 'osm/palisades.graphml')
+        camp.info()
+        camp.roads()
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         raise HTTPException(503, f'Demo data missing or invalid: {exc}') from exc
     return {'status': 'ready', 'scope': 'offline_demos'}
@@ -110,6 +117,20 @@ def fires(response: Response):
     return result.payload
 
 
+@app.post('/nearby')
+def nearby(origin: Origin, response: Response):
+    """The closest fires to one position, and whether their forecast reaches it.
+
+    POST, though it changes nothing: a query string would write people's
+    locations into every access log on the way.
+    """
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        return look_around(origin.lat, origin.lon)
+    except FireUnavailable as exc:
+        raise HTTPException(503, str(exc), headers={'Retry-After': '30'}) from exc
+
+
 @app.get('/palisades', response_model=None)
 def palisades():
     """Stepped model-vs-truth replay of the January 2025 Palisades Fire.
@@ -145,10 +166,20 @@ def shelter_catalog():
 
 @app.post('/geocode', response_model=Origin)
 def geocode(request: GeocodeRequest):
-    address = ' '.join(request.address.lower().replace('.', '').split())
-    if address not in ('123 oak st', '123 oak street'):
-        raise HTTPException(404, 'Unknown demo address. Use 123 Oak St or submit coordinates to /plan.')
-    return Origin(lat=39.76, lon=-121.62, label=request.address)
+    try:
+        lat, lon, label = lookup(request.address)
+    except GeocodeUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except GeocodeError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    # A real address we hold no roads for: refuse here, by the same snap rule
+    # /plan applies, rather than hand back an origin that cannot be routed.
+    try:
+        nearest_node(load_graph(), lat, lon)
+    except ValueError as exc:
+        raise HTTPException(422, f'Found {label}, but it is outside the area '
+                                 'Ignis has roads for.') from exc
+    return Origin(lat=lat, lon=lon, label=label)
 
 
 @app.post('/plan', response_model=PlanResponse)
@@ -188,6 +219,29 @@ def plan(request: PlanRequest, response: Response):
 def scenario(t: ReplayTime, response: Response):
     """Return an existing fire replay frame unchanged (does not include routes)."""
     return fire_for_time('replay', t, response)[0]
+
+
+@app.get('/camp')
+def camp_info(response: Response):
+    """The 2018 Camp Fire replay: its times, area and the shelters that opened."""
+    response.headers['Cache-Control'] = 'no-store'
+    return camp.info()
+
+
+@app.get('/camp/fire/{key}', response_model=None)
+def camp_fire(key: str):
+    """The fire at one replay time, e.g. /camp/fire/1030."""
+    try:
+        return camp.frame(key)
+    except KeyError as exc:
+        raise HTTPException(404, f'No replay time {key}; see /camp for the list') from exc
+
+
+@app.post('/camp/plan')
+def camp_plan(request: camp.CampPlanRequest, response: Response):
+    """The way out at every replay time, in one answer."""
+    response.headers['Cache-Control'] = 'no-store'
+    return camp.plan(request)
 
 
 @app.post('/chat')

@@ -1,5 +1,5 @@
 from functools import lru_cache
-from math import isfinite
+from math import cos, isfinite, radians
 from pathlib import Path
 import os
 from xml.etree.ElementTree import ParseError
@@ -12,6 +12,8 @@ from shapely.geometry import LineString
 
 DATA_DIR = Path(__file__).resolve().parent / 'demo'
 OSM_PATH = Path(__file__).resolve().parent / 'osm' / 'paradise.graphml'
+# OpenStreetMap as of the 2018 Camp Fire; built by cache_camp.py.
+CAMP_PATH = Path(__file__).resolve().parent / 'osm' / 'camp_2018.graphml.gz'
 GEOD = Geod(ellps='WGS84')
 
 
@@ -108,9 +110,14 @@ def within(graph, bbox) -> bool:
 
 
 def nearest_node(graph, lat, lon, max_distance_m=1000):
+    # Measure only nodes in a box that is sure to hold everything in range: a
+    # degree of latitude is never under 110 km, and the box is widened by 1%.
+    reach = max_distance_m / 110_000 * 1.01
+    across = reach / max(0.01, cos(radians(min(89.0, abs(lat) + reach))))
     distances = [(abs(GEOD.inv(lon, lat, node['x'], node['y'])[2]), key)
-                 for key, node in graph.nodes(data=True)]
-    distance, node = min(distances)
+                 for key, node in graph.nodes(data=True)
+                 if abs(node['y'] - lat) <= reach and abs(node['x'] - lon) <= across]
+    distance, node = min(distances, default=(float('inf'), None))
     if distance > max_distance_m:
         raise ValueError('Location is outside the cached road network (maximum snap distance 1 km)')
     return node, distance

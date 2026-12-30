@@ -47,7 +47,7 @@ export default function PalisadesView({ data, basemap, onBasemap }) {
   return <div className="workspace">
     <section className="map-section" aria-label="Palisades Fire, model against observed burn">
       <div className="map-heading">
-        <h2>Pass {step + 1} of {passes.length} <small style={{ fontWeight: 400, color: fitted ? '#8a6d1f' : '#52514e' }}>· {fitted ? 'calibration window — not a score' : 'held out of calibration'}</small></h2>
+        <h2>Pass {step + 1} of {passes.length} <small style={{ fontWeight: 400, color: fitted ? '#8a6d1f' : '#52514e' }}>· {fitted ? 'comparison models are fitted here — not a score' : 'held out of calibration'}</small></h2>
         <label><input type="checkbox" checked={basemap} onChange={event => onBasemap(event.target.checked)} /> Street basemap</label>
       </div>
 
@@ -78,13 +78,13 @@ export default function PalisadesView({ data, basemap, onBasemap }) {
       </div>
 
       <table className="incident-table">
-        <caption className="eyebrow" style={{ textAlign: 'left', paddingBottom: '0.4rem' }}>{fitted ? 'FITTED ON THIS WINDOW — SHOWN FOR COMPLETENESS, NOT AS A SCORE' : `SCORED ON THIS WINDOW · PASS ${step + 1} OF ${passes.length}`}</caption>
+        <caption className="eyebrow" style={{ textAlign: 'left', paddingBottom: '0.4rem' }}>{fitted ? 'COMPARISON MODELS FITTED ON THIS WINDOW — SHOWN FOR COMPLETENESS, NOT AS A SCORE' : `SCORED ON THIS WINDOW · PASS ${step + 1} OF ${passes.length}`}</caption>
         <thead><tr><th scope="col">Model</th><th scope="col">Predicted</th><th scope="col">Growth IoU</th><th scope="col">IoU</th></tr></thead>
         <tbody>{Object.entries(pass.models).map(([name, stats]) => <tr key={name}>
           <th scope="row"><span style={{ background: colors[name] ?? '#999', display: 'inline-block', width: '0.7rem', height: '0.7rem', borderRadius: '2px', marginRight: '0.5rem' }} />{name}</th>
           <td>{km2(stats.predicted_km2)}</td>
-          <td><strong>{fitted ? <span className="muted">{stats.iou_growth.toFixed(3)} (fitted)</span> : stats.iou_growth.toFixed(3)}</strong></td>
-          <td>{fitted ? <span className="muted">{stats.iou.toFixed(3)} (fitted)</span> : stats.iou.toFixed(3)}</td>
+          <td><strong>{fitted && name !== IGNIS ? <span className="muted">{stats.iou_growth.toFixed(3)} (fitted)</span> : stats.iou_growth.toFixed(3)}</strong></td>
+          <td>{fitted && name !== IGNIS ? <span className="muted">{stats.iou.toFixed(3)} (fitted)</span> : stats.iou.toFixed(3)}</td>
         </tr>)}</tbody>
       </table>
 
@@ -100,7 +100,7 @@ export default function PalisadesView({ data, basemap, onBasemap }) {
       <h2>The model, graded against reality.</h2>
       <p>One real fire, replayed as {passes.length} passes. Each pass seeds the engine from the satellite footprint at one overpass, projects ~12 hours forward, and scores that projection against what actually burned by the next overpass.</p>
       <div className="context-block"><span className="step">01</span><h3>Every pass re-seeds from the truth</h3><p>{data.reseeding}</p></div>
-      <div className="context-block"><span className="step">02</span><h3>Pass 1 is the calibration window</h3><p>Spread rate R₀ is fitted once, on pass 1, to match its observed area — so pass 1&rsquo;s IoU restates the fit and is not a score. Passes 2–{passes.length} were never seen by the calibration. R₀: {Object.entries(data.r0_m_per_min).map(([name, value]) => `${name} ${value}`).join(', ')} m/min.</p></div>
+      <div className="context-block"><span className="step">02</span><h3>Only the comparison models are fitted here</h3><p>Their spread rate is fitted once, on pass 1, to match its observed area, so their pass 1 IoU restates the fit and is not a score. Ignis is not fitted to this fire: it runs the settings it ships with. Passes 2–{passes.length} are the comparison. Base rates, which mean different things in each model: {Object.entries(data.r0_m_per_min).map(([name, value]) => `${name} ${value}`).join(', ')} m/min.</p></div>
       <div className="context-block"><span className="step">03</span><h3>Nothing is cherry-picked</h3><p>Every pass is on the strip above, good and bad. Pass {weakest + 1} scores worst — Ignis at {passes[weakest].models[IGNIS].iou_growth.toFixed(3)} growth IoU — and is one click away at the same size as the rest.</p></div>
       <div className="context-block"><span className="step">04</span><h3>The baseline is a formulation, not a product</h3><p>{FARSITE} is the published Alexander/Finney ellipse run through this engine&rsquo;s own solver on the same seed, wind and grid — the formulation commercial tools are built on, not any vendor&rsquo;s output.</p></div>
       <div className="pending"><h3>On the NIFC perimeter</h3><p>{data.perimeter}</p></div>

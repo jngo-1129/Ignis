@@ -128,8 +128,41 @@ Connectors are checked for excluded hazards/zones but are not modeled driving
 segments; their time, distance, and longer-horizon exposure are not included.
 Traffic, live road closures, turn restrictions and live available beds are not modeled.
 
-GET /shelters filters static fictional shelter data. POST /geocode recognizes
-123 Oak St / Street only. POST /chat remains 501 pending the frontend-owned agent.
+POST /nearby takes `{"lat", "lon"}`, meant for the browser's
+`navigator.geolocation`, and models the fires within 60 km on the spot (5-15 s,
+then cached 5 min). `status` is `in_forecast_path`, `not_in_forecast_path`,
+`no_fire_detected`, `incomplete` (a fire nearby could not be modelled, so do not
+reassure) or `outside_coverage`. Each of `fires` has `distance_km`, `direction`
+and `reached_by` (`current`/`h1`/`h3`/`h6`/null).
+
+GET /shelters filters static fictional shelter data. POST /geocode answers
+123 Oak St / Street offline and sends any other address to the US Census geocoder.
+It returns 404 for no match or an ambiguous one, 422 for an address over 1 km from
+the loaded road graph, and 503 when the Census service fails. POST /chat remains 501 pending the frontend-owned agent.
+
+## Camp Fire replay on real roads
+
+| endpoint | returns |
+|---|---|
+| `GET /camp` | the twelve times, the area, and the shelters that opened that day |
+| `GET /camp/fire/{key}` | the fire at one time, e.g. `1030`, in the usual contract |
+| `POST /camp/plan` | `{origin, household}` in; for every time, `status: route` with a plan or `status: none` with the reason |
+
+Everything is a bundled file: OpenStreetMap as of the morning of the fire
+(`python -m backend.routing.cache_camp`), the fire every half hour
+(`python -m backend.fire.camp`) and `backend/shelters/data/camp_2018.json`, which
+cites a news report for each shelter. The first plan takes about five seconds
+while the roads are scored against every time; later ones take well under one.
+
+- The replay starts at 10:30 AM because the first satellite pass sharp enough to
+  place the fire on a street map was at 10:14. By then the fire had been in
+  Paradise for over two hours, so the replay does not cover the early evacuation.
+- Between passes `current` is the model's estimate, not an observation.
+  `data_as_of.firms` is the time of the last pass.
+- Roads carry no traffic, which on the day was the main delay. Travel times are
+  free-flow. Closures and evacuation orders from the day are not included.
+- A shelter's pet or wheelchair policy that nobody recorded is a warning, not a
+  refusal.
 
 ## Verification and next work
 
@@ -249,4 +282,4 @@ Writing a setting into `.env` alone does not load it into this API's environment
 Use your hosting platform's environment settings or export it before startup.
 Malformed/missing road or Palisades assets return 503; invalid request coordinates
 and requests with no eligible route return 422. `/chat` is still the
-frontend-owned integration stub, and general-purpose geocoding is not implemented.
+frontend-owned integration stub.
