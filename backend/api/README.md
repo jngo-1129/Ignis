@@ -135,8 +135,10 @@ then cached 5 min). `status` is `in_forecast_path`, `not_in_forecast_path`,
 reassure) or `outside_coverage`. Each of `fires` has `distance_km`, `direction`
 and `reached_by` (`current`/`h1`/`h3`/`h6`/null).
 
-GET /shelters filters static fictional shelter data. POST /geocode recognizes
-123 Oak St / Street only. POST /chat remains 501 pending the frontend-owned agent.
+GET /shelters filters static fictional shelter data. POST /geocode answers
+123 Oak St / Street offline and sends any other address to the US Census geocoder.
+It returns 404 for no match or an ambiguous one, 422 for an address over 1 km from
+the loaded road graph, and 503 when the Census service fails. POST /chat remains 501 pending the frontend-owned agent.
 
 ## Camp Fire replay on real roads
 
@@ -280,4 +282,4 @@ Writing a setting into `.env` alone does not load it into this API's environment
 Use your hosting platform's environment settings or export it before startup.
 Malformed/missing road or Palisades assets return 503; invalid request coordinates
 and requests with no eligible route return 422. `/chat` is still the
-frontend-owned integration stub, and general-purpose geocoding is not implemented.
+frontend-owned integration stub.

@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from .api import camp
 from .api.chat import reply as chat_reply
 from .api.timeseries import DatabaseUnavailable, fires as stored_fires, growth
+from .api.geocoding import GeocodeError, GeocodeUnavailable, lookup
 from .api.nearby import look_around
 from .api.evacuations import EvacuationsUnavailable, read_evacuations, origin_orders
 from .api.palisades_demo import (DemoUnavailable, PalisadesDemoRequest, PalisadesPlanResponse,
@@ -19,7 +20,7 @@ from .models import (ChatRequest, GeocodeRequest, Household, Origin,
 from .routing.routes import calculate_routes
 from .shelters.shelters import find_shelters
 from .shelters.fema import ShelterUnavailable, access_report, read_catalogue
-from .routing.roads import RoadUnavailable, load_graph, read_graph, within
+from .routing.roads import RoadUnavailable, load_graph, nearest_node, read_graph, within
 from .fire.firms import DEMO_BBOX
 
 app = FastAPI(title='Ignis API', version='0.3.0')
@@ -165,10 +166,20 @@ def shelter_catalog():
 
 @app.post('/geocode', response_model=Origin)
 def geocode(request: GeocodeRequest):
-    address = ' '.join(request.address.lower().replace('.', '').split())
-    if address not in ('123 oak st', '123 oak street'):
-        raise HTTPException(404, 'Unknown demo address. Use 123 Oak St or submit coordinates to /plan.')
-    return Origin(lat=39.76, lon=-121.62, label=request.address)
+    try:
+        lat, lon, label = lookup(request.address)
+    except GeocodeUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except GeocodeError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    # A real address we hold no roads for: refuse here, by the same snap rule
+    # /plan applies, rather than hand back an origin that cannot be routed.
+    try:
+        nearest_node(load_graph(), lat, lon)
+    except ValueError as exc:
+        raise HTTPException(422, f'Found {label}, but it is outside the area '
+                                 'Ignis has roads for.') from exc
+    return Origin(lat=lat, lon=lon, label=label)
 
 
 @app.post('/plan', response_model=PlanResponse)

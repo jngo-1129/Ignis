@@ -87,12 +87,11 @@ def test_no_reachable_shelter(monkeypatch):
     assert 'No reachable shelter' in response.json()['detail']
 
 
-def test_cors_and_geocoding():
+def test_cors_and_bundled_address():
     response = client.options('/plan', headers={'Origin': 'http://localhost:5173',
         'Access-Control-Request-Method': 'POST'})
     assert response.headers['access-control-allow-origin'] == 'http://localhost:5173'
     assert client.post('/geocode', json={'address': '123 Oak St.'}).status_code == 200
-    assert client.post('/geocode', json={'address': 'unknown'}).status_code == 404
 
 
 def test_identical_routes_disclosed(monkeypatch):

@@ -21,8 +21,8 @@ Frontend handoff:
 - Consume `/demo/palisades` and `/demo/palisades/plan`; render banner, polygons,
   optional route alternatives and comparison labels. See `backend/api/README.md`.
 - The frontend teammate owns the AI agent. `/chat` remains its integration stub.
-- `/geocode` supports the documented demo address only; map/coordinate input is
-  supported by planning. Do not advertise general address lookup yet.
+- `/geocode` looks up US addresses through the Census geocoder and refuses any
+  outside the loaded road graph. The demo address still works offline.
 
 Live capabilities still require externally verified data:
 
