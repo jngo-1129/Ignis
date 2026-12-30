@@ -4,6 +4,7 @@ import '@fontsource/barlow/500.css'
 import '@fontsource/barlow/600.css'
 import '@fontsource/barlow-semi-condensed/500.css'
 import '@fontsource/barlow-semi-condensed/600.css'
+import Nearby from './Nearby'
 import OpsMap from './OpsMap'
 import PlanPanel from './PlanPanel'
 import RouteCard from './RouteCard'
@@ -117,6 +118,7 @@ export default function Operations({ api, nav }) {
     setPlaying(!playing)
   }
   return <div className="ops">
+    <Nearby api={api} />
     <OpsMap frame={index} fire={fire} layers={layers} basemap={basemap} origin={origin} shelters={base.shelters} goalId={goalId}
       route={result.route?.geometry.coordinates} ghost={previous && !previous.same ? previous.line : null} cuts={cuts}
       onPick={({ lat, lng }) => replan(setOrigin)({ lat, lon: lng })} focus={focus.length ? focus : null} resetKey={resetKey} onTileError={() => setTileError(true)} />

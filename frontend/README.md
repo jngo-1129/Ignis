@@ -27,6 +27,9 @@ day. The hand-drawn demo stays in the scenario view.
   Otherwise the new route only scores better, and the card says that.
 - Only a time the planner answered with `status: none` is shown as no way out. A
   failed request is shown as a planner fault.
+- `Use my location` (`Nearby.jsx`) is live, not part of the replay: it sends the
+  browser's position to `POST /nearby`. Browsers only share location with https
+  pages or localhost, so a phone needs the site served over https.
 - The vegetation layer covers the older, smaller Paradise area only.
 - Geometry checks: `node --test src/ops/geo.test.js`.
 
