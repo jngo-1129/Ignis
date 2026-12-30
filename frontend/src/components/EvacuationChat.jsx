@@ -42,37 +42,28 @@ export default function EvacuationChat({ api, mode = 'demo', onPlan }) {
 
   const started = messages.length > 0 || pending
 
-  return <section className="evacuation-chat" aria-labelledby="chat-title">
-    <div className="chat-heading">
-      <div>
-        <p className="eyebrow">ASK THE ASSISTANT</p>
-        <h2 id="chat-title">Where are you, and who is with you?</h2>
-      </div>
-      <span className="chat-badge">● AI · plans with the live router</span>
-    </div>
+  return <section className="ops-panel ops-chat" aria-labelledby="chat-title">
+    <h2 id="chat-title">Where are you, and who is with you?</h2>
 
-    {!started && <p className="chat-intro">
-      Describe your household in plain language. The assistant routes you with the
-      same model the map uses — it cannot invent a road or a travel time.
+    {!started && <p className="ops-hint">
+      Say it in your own words. The assistant uses the same route planner as the
+      map, so it cannot make up a road or a travel time.
     </p>}
 
-    {started && <div className="chat-log" role="log" aria-label="Conversation"
-      aria-live="polite" ref={log}>
-      {messages.map((item, index) => <p className={`chat-message ${item.role}`} key={index}>
-        <strong>{item.role === 'user' ? 'You' : 'Assistant'}: </strong>{item.content}
+    {started && <div className="ops-chat-log" role="log" aria-label="Conversation"
+      aria-live="polite" tabIndex={0} ref={log}>
+      {messages.map((item, index) => <p className={`is-${item.role}`} key={index}>
+        <span className="sr-only">{item.role === 'user' ? 'You: ' : 'Assistant: '}</span>{item.content}
       </p>)}
-      {pending && <p className="chat-message assistant pendingf" role="status">
-        Planning a route…
-      </p>}
+      {pending && <p className="is-assistant is-pending" role="status">Planning a route…</p>}
     </div>}
 
-    {error && <p className="route-warning" role="alert">{error}</p>}
+    {error && <p className="ops-invalid" role="alert">{error}</p>}
 
-    <form onSubmit={event => { event.preventDefault(); ask(draft.trim()) }}
-      className="chat-composer">
+    <form onSubmit={event => { event.preventDefault(); ask(draft.trim()) }}>
       <label className="sr-only" htmlFor="chat-input">Message the evacuation assistant</label>
-      <textarea id="chat-input" value={draft} rows={2} maxLength={4000} disabled={pending}
-        placeholder="e.g. I’m at 39.76, -121.62 with two people and a dog."
+      <textarea id="chat-input" value={draft} rows={3} maxLength={4000} disabled={pending}
+        placeholder="I’m at 39.76, -121.62 with two people and a dog."
         onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
           // Enter sends, Shift+Enter is a newline: this is a chat box, not a form field.
@@ -81,18 +72,18 @@ export default function EvacuationChat({ api, mode = 'demo', onPlan }) {
             ask(draft.trim())
           }
         }} />
-      <button type="submit" disabled={pending || !draft.trim()}>
-        {pending ? 'Planning…' : 'Ask'}
+      <button type="submit" className="ops-primary" disabled={pending || !draft.trim()}>
+        {pending ? 'Planning…' : 'Plan my route'}
       </button>
     </form>
 
-    {!started && <button type="button" className="chat-example" disabled={pending}
-      onClick={() => ask(EXAMPLE)}>Try: “{EXAMPLE}”</button>}
+    {!started && <button type="button" className="ops-example"
+      onClick={() => ask(EXAMPLE)}><strong>Try this example</strong>{EXAMPLE}</button>}
 
-    <p className="chat-disclaimer">
-      AI assistant on modeled and historical demo data — not an official source.
-      Messages are sent to Anthropic to generate a reply. Follow official evacuation
-      orders, and call 911 if you are in immediate danger.
+    <p className="ops-hint">
+      This is AI working from practice data, not an official source. Messages are
+      sent to Anthropic to write the reply. If you are in danger, call 911 and
+      follow official orders.
     </p>
   </section>
 }

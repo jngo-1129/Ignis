@@ -16,7 +16,7 @@ function Limits({ warnings }) {
     <ul>{warnings.map(text => <li key={text}>{text}</li>)}</ul></details>
 }
 
-export default function RouteCard({ result, previous, fires, cut }) {
+export default function RouteCard({ result, previous, fires, cut, children }) {
   if (result.state === 'pending') return <section className="ops-panel ops-route-card" aria-busy="true"><h2>Finding a way out…</h2><p>Checking every road against the fire at this time.</p></section>
 
   if (result.state === 'failed') return <section className="ops-panel ops-route-card" role="alert">
@@ -52,6 +52,7 @@ export default function RouteCard({ result, previous, fires, cut }) {
       <div><dt>Inside 6-hour risk</dt><dd>{km(h6)}</dd></div>
       <div><dt>In modeled smoke path</dt><dd>{smoke ? km(smoke) : result.smokeChecked ? 'None' : 'Not checked'}</dd></div>
     </dl>
+    {children}
     <Limits warnings={plan.warnings} />
   </section>
 }

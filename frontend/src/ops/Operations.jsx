@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import '@fontsource/barlow/400.css'
-import '@fontsource/barlow/500.css'
-import '@fontsource/barlow/600.css'
-import '@fontsource/barlow-semi-condensed/500.css'
-import '@fontsource/barlow-semi-condensed/600.css'
+import Bar from './Bar'
+import Boot from './Boot'
+import Conditions from './Conditions'
+import Legend from './Legend'
 import Nearby from './Nearby'
 import OpsMap from './OpsMap'
 import PlanPanel from './PlanPanel'
 import RouteCard from './RouteCard'
 import Timeline from './Timeline'
-import { FIRE_BANDS } from './constants'
+import { FIRE_BANDS, FIRST_BASEMAP } from './constants'
 import { blockedStretches, sameLine } from './geo'
-import './ops.css'
 
 const PENDING = { state: 'pending' }
 const NONE = []
@@ -20,7 +18,6 @@ const NONE = []
 const START = { lat: 39.6637, lon: -121.6054 }
 const LEGEND = [...FIRE_BANDS.toReversed().map(({ key, label, color }) => [key, label, color]),
   ['detections', 'Satellite detections', '#fff0bf'], ['route', 'Route', '#7fe3ff'], ['shelters', 'Shelters', '#e8eef2'], ['fuel', 'Vegetation', '#7cb342']]
-const BASEMAPS = [['satellite', 'Satellite'], ['terrain', 'Terrain'], ['none', 'No basemap']]
 
 async function read(url, init) {
   const response = await fetch(url, init)
@@ -56,7 +53,7 @@ export default function Operations({ api, nav }) {
   const [household, setHousehold] = useState({ occupants: 1, accepts_pets: false, wheelchair_accessible: false, respiratory_sensitive: false })
   const [planned, setPlanned] = useState(null)
   const [layers, setLayers] = useState({ current: true, h1: true, h3: true, h6: true, detections: true, route: true, shelters: true, fuel: false })
-  const [basemap, setBasemap] = useState(import.meta.env.VITE_OFFLINE === 'true' ? 'none' : 'satellite')
+  const [basemap, setBasemap] = useState(FIRST_BASEMAP)
   const [tileError, setTileError] = useState(false)
   const [resetKey, setResetKey] = useState(0)
 
@@ -106,9 +103,7 @@ export default function Operations({ api, nav }) {
     return { previous: { index: from, route: results[from].route, line, same }, cuts: same ? [] : blockedStretches(line, fire) }
   }, [results, result, index, fire])
 
-  if (!base) return <div className="ops ops-boot"><header className="ops-bar"><b className="ops-brand">ignis</b>{nav}</header>
-    {error ? <div role="alert"><h1>The fire data did not load</h1><p>{error}</p><p>Start the backend at {api}, then reload this page.</p></div>
-      : <p>Loading the Camp Fire replay…</p>}</div>
+  if (!base) return <Boot api={api} nav={nav} error={error} title="The fire data did not load" loading="Loading the Camp Fire replay…" />
 
   const { summary } = fire
   const focus = results.flatMap(item => item.route?.geometry.coordinates ?? [])
@@ -123,27 +118,19 @@ export default function Operations({ api, nav }) {
       route={result.route?.geometry.coordinates} ghost={previous && !previous.same ? previous.line : null} cuts={cuts}
       onPick={({ lat, lng }) => replan(setOrigin)({ lat, lon: lng })} focus={focus.length ? focus : null} resetKey={resetKey} onTileError={() => setTileError(true)} />
 
-    <header className="ops-bar"><b className="ops-brand">ignis</b>{nav}
-      <p className="ops-notice">Camp Fire replay from 2018. Not live.</p></header>
+    <Bar nav={nav} notice="Camp Fire replay from 2018. Not live." />
 
     <PlanPanel origin={origin} onOrigin={replan(setOrigin)} household={household} onHousehold={replan(setHousehold)}
       shelters={base.shelters} fire={fire} goalId={goalId} />
 
-    <dl className="ops-conditions">
-      <div><dt>Wind toward {summary.primary_spread_direction}</dt><dd><svg viewBox="0 0 20 20" aria-hidden="true" style={{ transform: `rotate(${summary.wind_toward_deg}deg)` }}><path d="M10 2v16M10 2 5 8M10 2l5 6" /></svg>{Math.round(summary.wind_speed_kmh)} <small>km/h</small></dd></div>
-      <div><dt>Fire now, modeled</dt><dd>{Math.round(summary.area_km2.current)} <small>km²</small></dd></div>
-      <div><dt>Could reach in 6 h</dt><dd>{Math.round(summary.area_km2.h6)} <small>km²</small></dd></div>
-    </dl>
+    <Conditions wind={{ name: summary.primary_spread_direction, degrees: summary.wind_toward_deg, kmh: summary.wind_speed_kmh }}
+      facts={[['Fire now, modeled', Math.round(summary.area_km2.current), 'km²'], ['Could reach in 6 h', Math.round(summary.area_km2.h6), 'km²']]} />
 
     <RouteCard result={result} previous={previous} fires={base.fires} cut={cuts.length > 0} />
 
     <div className="ops-foot">
-      <div className="ops-legend" role="group" aria-label="Map layers">
-        {LEGEND.map(([key, label, color]) => <button type="button" key={key} aria-pressed={layers[key]} onClick={() => setLayers(current => ({ ...current, [key]: !current[key] }))}><i style={{ '--key': color }} className={`key-${key}`} />{label}</button>)}
-        <select aria-label="Basemap" value={basemap} onChange={event => { setTileError(false); setBasemap(event.target.value) }}>{BASEMAPS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
-        <button type="button" onClick={() => setResetKey(resetKey + 1)}>Recenter</button>
-      </div>
-      {tileError && basemap !== 'none' && <p className="ops-tile-error" role="status">Some basemap tiles did not load. Fire and route layers are unaffected.</p>}
+      <Legend items={LEGEND} layers={layers} onLayers={setLayers} basemap={basemap} onBasemap={next => { setTileError(false); setBasemap(next) }}
+        tileError={tileError} onRecenter={() => setResetKey(resetKey + 1)} />
       <Timeline index={index} onIndex={next => { setPlaying(false); setIndex(next) }} playing={playing} onPlay={togglePlay} fires={base.fires} results={results} />
       <p className="ops-disclaimer">Experimental decision-support tool. Follow official evacuation orders if they differ. Colored areas are modeled risk regions.</p>
     </div>

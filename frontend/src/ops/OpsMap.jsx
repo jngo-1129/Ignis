@@ -1,16 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react'
 import L from 'leaflet'
-import { CircleMarker, GeoJSON, ImageOverlay, MapContainer, Marker, Pane, Polyline, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
+import { CircleMarker, GeoJSON, ImageOverlay, MapContainer, Marker, Pane, Polyline, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import fuel from '../../../demo_data/fuel_overlay.json'
 import fuelImage from '../../../demo_data/fuel_overlay.png'
+import Basemap from './Basemap'
 import { FIRE_BANDS } from './constants'
 
-const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services'
-const TILES = {
-  satellite: { url: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, credit: 'Imagery &copy; Esri, Maxar, Earthstar Geographics' },
-  terrain: { url: `${ESRI}/Elevation/World_Hillshade_Dark/MapServer/tile/{z}/{y}/{x}`, credit: 'Terrain &copy; Esri, USGS' },
-}
 // Paradise, the view when there is no route to frame.
 const TOWN = [[39.738, -121.662], [39.786, -121.588]]
 
@@ -21,23 +17,26 @@ const SHELTER_ICON = icon('is-shelter', '<svg viewBox="0 0 20 20"><path d="M3 10
 const GOAL_ICON = icon('is-goal', SHELTER_ICON.options.html)
 const CUT_ICON = icon('is-cut', '<svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg>')
 
-function fit(map, focus, animate) {
+// What the floating panels cover: [left, top], [right, bottom].
+// The top clears the "Use my location" panel.
+const PANELS = [[330, 270], [370, 230]]
+
+function fit(map, focus, panels, animate) {
   const wide = map.getSize().x > 900
   // Padded by half again, so the fire around the route stays in view.
-  // The top padding clears the "Use my location" panel.
   map.fitBounds(focus ? L.latLngBounds(focus.map(latlng)).pad(0.5) : TOWN, wide
-    ? { paddingTopLeft: [330, 270], paddingBottomRight: [370, 230], animate }
+    ? { paddingTopLeft: panels[0], paddingBottomRight: panels[1], animate }
     : { padding: [12, 12], animate })
 }
 
-function Behaviour({ onPick, focus, resetKey }) {
+function Behaviour({ onPick, focus, panels, resetKey }) {
   const map = useMap()
-  useMapEvents({ click: event => onPick(event.latlng) })
+  useMapEvents({ click: event => onPick?.(event.latlng) })
   // Frames the first plan and each Recenter, never a new starting point: the
   // map must not jump away from where someone just clicked.
   const latest = useRef(focus)
   useEffect(() => { latest.current = focus }, [focus])
-  useEffect(() => { fit(map, latest.current, resetKey > 0) }, [map, resetKey])
+  useEffect(() => { fit(map, latest.current, panels, resetKey > 0) }, [map, panels, resetKey])
   useEffect(() => {
     const observer = new ResizeObserver(() => map.invalidateSize())
     observer.observe(map.getContainer())
@@ -46,21 +45,17 @@ function Behaviour({ onPick, focus, resetKey }) {
   return null
 }
 
-export default function OpsMap({ frame, fire, layers, basemap, origin, route, ghost, cuts, shelters, goalId, onPick, focus, resetKey, onTileError }) {
+export default function OpsMap({ frame, fire, layers, basemap, origin, route, ghost, cuts, shelters, goalId, onPick, focus, resetKey, onTileError, panels = PANELS }) {
   // Several hundred detections: canvas, so scrubbing stays smooth.
   const dots = useMemo(() => L.canvas({ pane: 'detections', padding: 0.3 }), [])
-  const tiles = TILES[basemap]
-  return <MapContainer className={`ops-map base-${basemap}`} center={[39.762, -121.625]} zoom={13} zoomSnap={0.25} zoomControl={false} aria-label="Map of modeled fire risk and the evacuation route">
-    <Behaviour onPick={onPick} focus={focus} resetKey={resetKey} />
-    {tiles && <TileLayer key={basemap} url={tiles.url} attribution={tiles.credit} maxNativeZoom={basemap === 'terrain' ? 15 : 18} eventHandlers={{ tileerror: onTileError }} />}
+  return <MapContainer className={`ops-map base-${basemap}${onPick ? ' is-pickable' : ''}`} center={[39.762, -121.625]} zoom={13} zoomSnap={0.25} zoomControl={false} aria-label="Map of modeled fire risk and the evacuation route">
+    <Behaviour onPick={onPick} focus={focus} panels={panels} resetKey={resetKey} />
+    <Basemap kind={basemap} labels="roads" onTileError={onTileError} />
     <Pane name="fuel" style={{ zIndex: 250 }}>{layers.fuel && <ImageOverlay url={fuelImage} bounds={fuel.bounds} opacity={0.55} />}</Pane>
     <Pane name="bands" className="ops-bands" style={{ zIndex: 300 }}>
       {FIRE_BANDS.map(({ key, label, color, fill, weight, dash }) => layers[key] &&
         <GeoJSON key={`${frame}-${key}`} data={fire.risk_polygons[key]} interactive={false}
           style={{ color, weight, fillColor: color, fillOpacity: fill, dashArray: dash }} aria-label={label} />)}
-    </Pane>
-    <Pane name="labels" className="ops-labels" style={{ zIndex: 340, pointerEvents: 'none' }}>
-      {tiles && <TileLayer url={`${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`} maxNativeZoom={18} />}
     </Pane>
     <Pane name="detections" style={{ zIndex: 380, pointerEvents: 'none' }}>
       {layers.detections && fire.fire_points.features.map(({ geometry, properties }, i) => {
