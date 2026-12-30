@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from .api import camp
 from .api.chat import reply as chat_reply
 from .api.timeseries import DatabaseUnavailable, fires as stored_fires, growth
+from .api.nearby import look_around
 from .api.evacuations import EvacuationsUnavailable, read_evacuations, origin_orders
 from .api.palisades_demo import (DemoUnavailable, PalisadesDemoRequest, PalisadesPlanResponse,
                                  ROUTING, demo_info, plan_demo)
@@ -113,6 +114,20 @@ def fires(response: Response):
         raise HTTPException(503, str(exc), headers={'Retry-After': '30'}) from exc
     fire_headers(response, result, source='live-national')
     return result.payload
+
+
+@app.post('/nearby')
+def nearby(origin: Origin, response: Response):
+    """The closest fires to one position, and whether their forecast reaches it.
+
+    POST, though it changes nothing: a query string would write people's
+    locations into every access log on the way.
+    """
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        return look_around(origin.lat, origin.lon)
+    except FireUnavailable as exc:
+        raise HTTPException(503, str(exc), headers={'Retry-After': '30'}) from exc
 
 
 @app.get('/palisades', response_model=None)

@@ -137,6 +137,22 @@ def fuel_factor(codes: np.ndarray) -> np.ndarray:
     return _FUEL_FACTOR[np.clip(codes, 0, 255)]
 
 
+URBAN = 91
+URBAN_FACTOR = 0.15
+
+
+def burnable(codes: np.ndarray) -> np.ndarray:
+    """1 where vegetation burns, 0 on water, rock and farmland, 0.15 in towns.
+
+    The family weights above did not earn their place on the benchmark, so the
+    forecast keeps only the barriers. Towns are not one of those: Paradise and
+    Pacific Palisades burned, and a map that stops the fire at the first street
+    tells exactly the wrong people they are safe.
+    """
+    return np.where(codes == URBAN, URBAN_FACTOR,
+                    (fuel_factor(codes) > 0).astype("float64"))
+
+
 def dominant_fuels(codes: np.ndarray, top: int = 2) -> list[str]:
     """The contract's `summary.dominant_fuels`, burnable groups only."""
     burnable = codes[fuel_factor(codes) > 0]

@@ -128,6 +128,13 @@ Connectors are checked for excluded hazards/zones but are not modeled driving
 segments; their time, distance, and longer-horizon exposure are not included.
 Traffic, live road closures, turn restrictions and live available beds are not modeled.
 
+POST /nearby takes `{"lat", "lon"}`, meant for the browser's
+`navigator.geolocation`, and models the fires within 60 km on the spot (5-15 s,
+then cached 5 min). `status` is `in_forecast_path`, `not_in_forecast_path`,
+`no_fire_detected`, `incomplete` (a fire nearby could not be modelled, so do not
+reassure) or `outside_coverage`. Each of `fires` has `distance_km`, `direction`
+and `reached_by` (`current`/`h1`/`h3`/`h6`/null).
+
 GET /shelters filters static fictional shelter data. POST /geocode recognizes
 123 Oak St / Street only. POST /chat remains 501 pending the frontend-owned agent.
 

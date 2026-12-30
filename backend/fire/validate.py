@@ -132,6 +132,7 @@ def _setup(seed_at: datetime, validate_at: datetime, bbox, peak_window_h: int):
     gap_min = (validate_at - seed_at).total_seconds() / 60
     convergence = terrain.grid_convergence(transform, shape_)
     return {
+        "hotspots": hotspots, "codes": codes,
         "ignition": seed_from_hotspots(seed, transform, shape_),
         "truth": observed(hotspots, validate_at, transform, shape_),
         "wind": nws.archived(lat, lon, seed_at, peak_window_h=peak_window_h),

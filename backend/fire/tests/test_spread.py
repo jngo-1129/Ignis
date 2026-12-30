@@ -204,8 +204,10 @@ def _stub_layers(monkeypatch, shape=(4, 4)):
                         lambda *a, **kw: nws.Wind(10.0, 90.0, "2026-09-20T10:00:00Z"))
     monkeypatch.setattr(nws, "live",
                         lambda *a, **kw: nws.Wind(10.0, 90.0, "2026-09-20T10:00:00Z"))
+    monkeypatch.setattr(nws, "hourly", lambda *a, **kw: [
+        nws.Wind(10.0, 90.0, "2026-09-20T10:00:00Z", rh=20.0)])
     monkeypatch.setattr(spread, "seed_from_hotspots", seed_from_hotspots)
-    monkeypatch.setattr(goes, "fetch", lambda bbox: [])
+    monkeypatch.setattr(goes, "fetch", lambda bbox, when=None: [])
     return captured
 
 
@@ -230,13 +232,13 @@ def test_a_pass_spanning_several_minutes_is_seeded_whole(monkeypatch):
 
 
 def test_an_earlier_pass_is_still_excluded(monkeypatch):
-    """The window groups one pass; it must not reach the previous overpass."""
+    """NOAA-20 follows Suomi-NPP by ~50 min and joins it; last night does not."""
     from datetime import datetime, timezone
 
     captured = _stub_layers(monkeypatch)
     spread.gather(when=datetime(2026, 9, 20, 12, tzinfo=timezone.utc),
-                  hotspots=[_hotspot(10, 33), _hotspot(9, 50)])
-    assert len(captured) == 1
+                  hotspots=[_hotspot(10, 33), _hotspot(9, 50), _hotspot(0, 5)])
+    assert [h.acq_time.hour for h in captured] == [10, 9]
 
 
 def test_a_goes_failure_degrades_to_viirs_instead_of_aborting(monkeypatch):
@@ -245,7 +247,7 @@ def test_a_goes_failure_degrades_to_viirs_instead_of_aborting(monkeypatch):
 
     captured = _stub_layers(monkeypatch)
 
-    def boom(bbox):
+    def boom(bbox, when=None):
         raise RuntimeError("s3 unreachable")
 
     monkeypatch.setattr(goes, "fetch", boom)
@@ -260,7 +262,7 @@ def test_goes_alone_can_seed_when_viirs_has_not_passed_over(monkeypatch):
 
     captured = _stub_layers(monkeypatch)
     abi = _hotspot(11, 55)
-    monkeypatch.setattr(goes, "fetch", lambda bbox: [abi])
+    monkeypatch.setattr(goes, "fetch", lambda bbox, when=None: [abi])
     scene = spread.gather(when=None, hotspots=[])
     assert captured == [abi]
     assert "no_viirs_pass" in scene.degraded
@@ -270,6 +272,69 @@ def test_no_observations_at_all_is_still_an_error(monkeypatch):
     from backend.fire import goes
 
     _stub_layers(monkeypatch)
-    monkeypatch.setattr(goes, "fetch", lambda bbox: [])
+    monkeypatch.setattr(goes, "fetch", lambda bbox, when=None: [])
     with pytest.raises(RuntimeError, match="no hotspots"):
         spread.gather(when=None, hotspots=[])
+
+
+# ------------------------------------------------------ the shipped forecast
+def _scene(winds, size=41, **kwargs):
+    from datetime import datetime, timezone
+
+    return spread.Scene(
+        ignition=_single_seed(size), codes=np.full((size, size), 102, "int16"),
+        propensity=np.ones((size, size), "float32"),
+        slope=np.ones((len(spread.NEIGHBOURS), size, size), "float32"),
+        transform=Affine(120.0, 0, -2_000_000.0, 0, -120.0, 2_000_000.0),
+        wind=winds[0], winds=tuple(winds), seed=[],
+        seed_time=datetime(2026, 9, 20, tzinfo=timezone.utc), **kwargs)
+
+
+def _wind(speed, toward, rh=30.0):
+    from backend.weather.nws import Wind
+
+    return Wind(speed, toward, "2026-09-20T00:00:00Z", rh=rh)
+
+
+def test_a_wind_shift_turns_the_fire():
+    """Held constant, the first hour's east wind would never send it west."""
+    steady = spread.project(_scene([_wind(30, 90)]))
+    shifted = spread.project(_scene([_wind(30, 90)] + [_wind(30, 270)] * 6))
+    assert shifted[20, 8] < steady[20, 8]
+    assert shifted[20, 32] > steady[20, 32]
+
+
+def test_hourly_wind_that_never_changes_matches_a_constant_one():
+    once = spread.project(_scene([_wind(25, 45)]))
+    many = spread.project(_scene([_wind(25, 45)] * 8, offset_min=37))
+    assert np.allclose(once, many)
+
+
+def test_burned_ground_is_current_and_does_not_burn_again():
+    burned = np.zeros((41, 41), bool)
+    burned[:, 24:26] = True  # a black line across the fire's path
+    arrival = spread.project(_scene([_wind(30, 90)], burned=burned))
+    assert (arrival[burned] == 0).all()
+    assert np.isinf(arrival[:, 26:]).all()
+
+
+def test_hot_edges_run_faster_and_cool_ones_still_move():
+    hot = spread.project(_scene([_wind(20, 90)], heat=np.full((41, 41), 2.0)))
+    cool = spread.project(_scene([_wind(20, 90)], heat=np.full((41, 41), 0.5)))
+    assert hot[20, 23] < cool[20, 23] < np.inf
+
+
+def test_a_town_slows_fire_but_does_not_stop_it():
+    from backend.fire import landfire
+
+    town, water, grass = landfire.burnable(np.array([91, 98, 102]))
+    assert water == 0 < town < grass
+
+
+def test_losing_the_hourly_wind_degrades_instead_of_aborting(monkeypatch):
+    from backend.weather import nws
+
+    _stub_layers(monkeypatch)
+    monkeypatch.setattr(nws, "hourly", lambda *a, **kw: 1 / 0)
+    scene = spread.gather(when=None, hotspots=[_hotspot(10, 33)])
+    assert "hourly_wind_unavailable" in scene.degraded and len(scene.winds) == 1
